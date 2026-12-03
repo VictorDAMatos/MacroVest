@@ -1,0 +1,86 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: vault-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_PASS}
+      MYSQL_DATABASE: vault_db
+    ports:
+      - "3307:3306" # Mapeado na 3307 no host para não conflitar caso você já tenha MySQL na 3306
+    volumes:
+      - vault_mysql_data:/var/lib/mysql
+    networks:
+      - vault-net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-prootpassword"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  vault-dados:
+    build:
+      context: .
+      dockerfile: vault-dados/Dockerfile
+    container_name: vault-dados
+    ports:
+      - "8081:8081"
+    networks:
+      - vault-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  vault-simulador:
+    build:
+      context: .
+      dockerfile: vault-simulador/Dockerfile
+    container_name: vault-simulador
+    ports:
+      - "8082:8082"
+    networks:
+      - vault-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  vault-api:
+    build:
+      context: .
+      dockerfile: vault-api/Dockerfile
+    container_name: vault-api
+    ports:
+      - "8080:8080"
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_NAME: vault_db
+      DB_USER: ${DB_USER}
+      DB_PASS: ${DB_PASS}
+      VAULT_DADOS_URL: http://vault-dados:8081
+      VAULT_SIMULADOR_URL: http://vault-simulador:8082
+    depends_on:
+      mysql:
+        condition: service_healthy
+      vault-dados:
+        condition: service_healthy
+      vault-simulador:
+        condition: service_healthy
+    networks:
+      - vault-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  vault-net:
+    driver: bridge
+
+volumes:
+  vault_mysql_data:

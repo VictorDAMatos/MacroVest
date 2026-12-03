@@ -31,13 +31,41 @@ O projeto foi construído em **Java 21**, **Spring Boot 3.4** e **Maven** (estru
 
 - **Java JDK 21** (ou superior)
 - **Maven 3.9+**
-- **MySQL 8.0+** rodando localmente na porta `3306`
+- **MySQL 8.x.**
+* **Execução via Docker (Recomendado):** Docker Engine e Docker Compose v2+.
 
 ---
 
 ## Como Executar o Projeto
 
-### 1. Configurar o Banco de Dados (MySQL)
+## Como Executar o Projeto
+
+### Opção 1: Via Docker Compose (Ambiente Completo)
+
+1. Crie um arquivo `.env` na raiz do projeto (ao lado do `docker-compose.yml`) com as credenciais do banco:
+   ```env
+   DB_USER=
+   DB_PASS=
+
+**2. Suba o MySQL e os três microsserviços a partir da raiz do projeto:**
+
+```
+docker compose up --build -d
+```
+
+**3. Verifique o status de saúde dos contêineres (aguarde todos ficarem como healthy):**
+
+
+```
+docker compose ps
+```
+**4.Para encerrar o ambiente:**
+```
+docker compose down
+```
+
+### Opção 2: Executar Pela IDE ou terminal
+### 2. Configurar o Banco de Dados (MySQL)
 Certifique-se de que o servidor MySQL está ativo. O banco `vault_db` será criado automaticamente na inicialização do `vault-api`. Caso o seu usuário `root` local possua senha, defina as variáveis de ambiente ou ajuste o arquivo `vault-api/src/main/resources/application.yml`:
 
 ```yaml
@@ -76,6 +104,12 @@ Confirme se todos os serviços estão ativos:
 - `GET http://localhost:8082/health` (`vault-simulador`)
 
 ---
+
+### Executando os Testes Automatizados
+Para rodar a suíte de testes unitários do motor matemático (vault-simulador) e os testes de integração, idempotência e fallback (vault-api com banco em memória H2):
+```
+mvn clean test
+```
 
 ## Documentação de Endpoints e Payloads de Teste
 
@@ -206,7 +240,17 @@ Estes endpoints são consumidos internamente pelo `vault-api`, mas também podem
 ## Testando a Resiliência (Queda do `vault-dados`)
 
 Para validar o comportamento de **Retry**, **Circuit Breaker** e **Fallback**:
+### 1.  **Validar Idempotência:**
 
-1. Pare o serviço `vault-dados` (porta `8081`) mantendo o `vault-api` e o `vault-simulador` ativos.
-2. Execute uma nova simulação em `POST http://localhost:8080/perfis/1/simulacoes` com uma nova chave (ex: `Idempotency-Key: teste-queda-01`).
-3. O `vault-api` tentará reconectar automaticamente, abrirá o disjuntor e concluirá a simulação utilizando a taxa de inflação padrão (`0.0040`), sinalizando `"houveTimeoutDados": true` no JSON de resposta.
+ Envie POST http://localhost:8080/perfis/1/simulacoes com Idempotency-Key: chave-teste-100. A resposta virá com status 201 Created e header X-Idempotency-Hit: false.
+
+ Reenvie a mesma requisição com a mesma Idempotency-Key. O sistema retornará imediatamente 200 OK, header X-Idempotency-Hit: true e o mesmo simulacaoId, sem reprocessar cálculos ou duplicar registros no banco.
+
+ ### 2. **Validar Tolerância a Falhas (Resilience4j):**
+
+ Derrube o contêiner de dados com docker stop vault-dados (ou pare o serviço localmente).
+
+ Dispare uma nova simulação com uma nova Idempotency-Key.
+ O vault-api acionará o Circuit Breaker / Fallback, concluirá o cálculo utilizando taxa de inflação padrão (0.40% ao mês) sem eventos externos e sinalizará "houveTimeoutDados": true no JSON de resposta.
+ 
+Restaure o serviço com docker start vault-dados.

@@ -5,7 +5,7 @@ spring:
   application:
     name: vault-api
   datasource:
-    url: jdbc:mysql://localhost:3306/vault_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:vault_db}?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     username: ${DB_USER}
     password: ${DB_PASS}
     driver-class-name: com.mysql.cj.jdbc.Driver
@@ -17,11 +17,11 @@ spring:
       hibernate:
         format_sql: true
 
-# URLs dos serviços internos (usadas a partir da Etapa 7)
+# URLs dos serviços internos
 vault:
   servicos:
-    dados-url: http://localhost:8081
-    simulador-url: http://localhost:8082
+    dados-url: ${VAULT_DADOS_URL:http://localhost:8081}
+    simulador-url: ${VAULT_SIMULADOR_URL:http://localhost:8082}
 
     resilience4j:
       circuitbreaker:
