@@ -1,0 +1,11 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: vault-dados
+
+vault:
+  caos:
+    delay-ms: ${CAOS_DELAY_MS:0}      # atraso artificial em ms (ex.: 3000 força timeout)
+    taxa-erro: ${CAOS_TAXA_ERRO:0.0}  # probabilidade de erro 503, de 0.0 a 1.0

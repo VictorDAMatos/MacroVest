@@ -19,7 +19,6 @@ export function createRuntimeConfig(env) {
   return {
     apiBaseUrl: env.VITE_API_BASE_URL || 'http://localhost:8080',
     useMocks: String(env.VITE_USE_MOCKS ?? 'true').toLowerCase() !== 'false',
-    idempotencyHeader: env.VITE_IDEMPOTENCY_HEADER || '',
   };
 }
 
