@@ -1,106 +1,22 @@
-# Alinhamento de contrato com o backend
+# Contrato entre o front-end e o vault-api
 
-Este documento separa o que foi especificado no material do Vault do que ainda depende de confirmação do `vault-api`.
+Os adaptadores ficam em `src/services/api.ts`. Os DTOs oficiais estão em `Back-end/vault-api/src/main/java/br/edu/vault/api/dto`.
 
-## Autenticação: contrato ainda ausente
-
-O documento de requisitos não apresenta rotas públicas para login, cadastro de usuário, encerramento de sessão, recuperação de senha ou redefinição com token. Por isso, o frontend **não inventa** endpoints como `/auth/login`, `/auth/register` ou `/auth/reset-password`. Em modo Mock, `src/services/auth.ts` oferece cadastro e login locais apenas para demonstrar a navegação protegida. Em modo API, os formulários ficam indisponíveis e informam a ausência do contrato.
-
-Para concluir a integração real, o backend deverá definir pelo menos: mecanismo de autenticação (por exemplo, sessão ou token), endpoints de cadastro e login, estrutura das respostas, expiração/renovação, logout, recuperação de senha, emissão e validação de token de redefinição, regras de senha, tratamento de conta não verificada e política de armazenamento seguro. O frontend não deve armazenar senhas nem tokens sensíveis em `localStorage` sem uma decisão arquitetural explícita.
-
-O fluxo local de recuperação é apenas demonstrativo: não envia e-mail, não confirma a identidade e não modifica senhas.
-
-## Endereço-base da API e porta 8080
-
-A informação de que o endpoint principal da API está na porta `8080` corresponde, em desenvolvimento local, ao endereço-base `http://localhost:8080` (considerando que o backend esteja rodando no mesmo computador do navegador). Essa configuração já é o padrão do projeto em `src/services/api.ts` e em `scripts/env.mjs`.
-
-O endereço-base não é o endpoint completo. O frontend acrescenta as rotas públicas documentadas, formando, por exemplo:
-
-- `http://localhost:8080/perfis`
-- `http://localhost:8080/perfis/{id}`
-- `http://localhost:8080/perfis/{id}/simulacoes`
-- `http://localhost:8080/simulacoes/{id}`
-
-A aplicação frontend, separadamente, é servida em `http://localhost:5173`. O backend precisa aceitar essa origem por CORS. Se o backend estiver em outro computador, `localhost` deve ser substituído pelo endereço IP desse computador na rede local. A porta `8080` isoladamente não informa contratos JSON nem endpoints de autenticação.
-
-Para manter a autenticação demonstrativa enquanto o backend não define login e cadastro, mantenha `VITE_USE_MOCKS=true`. Nesse modo, os serviços financeiros também usam dados Mock. A mudança para `VITE_USE_MOCKS=false` liga a camada de API, mas o acesso continuará bloqueado enquanto não existirem endpoints de autenticação definidos.
-
-## Rotas públicas informadas
-
-| Método | Rota | Uso na interface |
+| Operação | Rota | Observação |
 |---|---|---|
-| POST | `/perfis` | Cadastrar um perfil financeiro |
-| GET | `/perfis/{id}` | Consultar um perfil pelo identificador |
-| POST | `/perfis/{id}/simulacoes` | Solicitar uma simulação |
-| GET | `/simulacoes/{id}` | Consultar estado/resultado da simulação |
+| Criar perfil | `POST /perfis` | `nome`, `rendaMensal`, `reservaTotal`, `despesasFixas`, `despesasVariaveis`, `dividas[]` |
+| Consultar perfil | `GET /perfis/{id}` | devolve os totais, sem o detalhamento por item |
+| Simular | `POST /perfis/{id}/simulacoes` | header `Idempotency-Key` obrigatório; resposta já traz o relatório |
+| Consultar simulação | `GET /simulacoes/{id}` | mesmo formato da resposta do POST |
 
-Não foram especificadas rotas públicas para listar perfis, alterar ou excluir perfis. Também não foi especificada uma rota pública agregada de health check.
+- Políticas: `standard`→`PADRAO`, `economic`→`ECONOMICA`, `emergency`→`EMERGENCIA`.
+- Dívidas: `valorParcela` = parcela mensal; `parcelasRestantes` = saldo ÷ parcela, arredondado para cima.
+- Idempotência: `201` para simulação nova e `200` + `X-Idempotency-Hit: true` para repetida. O front reaproveita a chave quando um envio fica sem resposta (rede ou timeout), enquanto a página estiver aberta.
+- Fallback: `houveTimeoutDados: true` e `avisos[]` descrevem o que foi substituído.
+- CORS: origens em `VAULT_CORS_ORIGENS` (padrão: portas 5173 e 4173 locais).
+- O motor ignora a renda de propósito: o cenário é a perda do emprego.
 
-## Adaptadores provisórios implementados
+## Fora do contrato
 
-Todos estão centralizados em `src/services/api.ts`.
-
-### Criação de perfil
-
-`profileToCreatePayload()` gera atualmente um corpo provisório em camelCase com:
-
-- `name`, `description`;
-- `income`;
-- `fixedExpenses` e `variableExpenses`;
-- `reserves`;
-- `debts`.
-
-Os campos dos itens também usam camelCase (`name`, `amount`, `category`, `essential`, `balance`, `monthlyPayment`). Essa estrutura é apenas uma proposta técnica para manter o front desacoplado. Não é um DTO oficial.
-
-### Resposta do perfil
-
-`adaptProfileResponse()` aceita alguns aliases em português e inglês para acomodar o alinhamento futuro, como `name/nome`, `income/renda`, `fixedExpenses/despesasFixas`, `reserves/reservas` e `debts/dividas`. A forma definitiva deve ser reduzida ao contrato real quando o backend for entregue.
-
-### Início da simulação
-
-O corpo provisório enviado por `ApiSimulationService.run()` é:
-
-```json
-{ "policy": "standard" }
-```
-
-Os valores de política utilizados pelo frontend são `standard`, `economic` e `emergency`. O nome do campo, os valores aceitos e o envelope da resposta inicial precisam ser confirmados.
-
-### Cenários demonstrativos disponíveis no modo Mock
-
-O seletor local do modo Mock também permite explorar:
-
-- **Desvalorização da moeda:** aumento ilustrativo e persistente de custos sensíveis ao câmbio, refletido no impacto mensal de inflação/despesas.
-- **Desastre natural:** despesas extraordinárias de reparos após enchente e custos temporários de moradia/deslocamento, exibidos como eventos inesperados.
-
-Esses cenários são fixtures locais para demonstração da interface. Eles não são enviados à API, pois o contrato informado para `POST /perfis/{id}/simulacoes` não especifica um campo de cenário, nem define regras de cálculo ou parâmetros quantitativos para esses eventos. Para reproduzi-los no motor real, o backend deverá documentar os parâmetros aceitos e as premissas de cálculo.
-
-A resposta inicial precisa permitir identificar o ID da simulação. O adaptador reconhece `id`, `simulationId`, `idSimulacao` e campos correlatos.
-
-### Consulta da simulação
-
-O frontend consulta `GET /simulacoes/{id}` com polling progressivo. O adaptador interpreta campos candidatos para status, duração, timeout, dados degradados, valores padrão, sobrevivência, saldo, série mensal, eventos e inflação.
-
-A normalização de status reconhece estados comuns em português e inglês. O backend deve documentar os estados terminais reais e os campos obrigatórios de cada um.
-
-## Pontos para fechar antes da integração definitiva
-
-1. DTO exato de criação de perfil e exemplo de resposta, incluindo formato e tipo do ID.
-2. Campos de dívidas: saldo devedor, parcela mensal, taxa, vencimento ou outros atributos que o domínio realmente exige.
-3. DTO da solicitação de simulação e enumeração oficial das políticas.
-4. Resposta inicial do POST de simulação e identificador retornado.
-5. Estados possíveis do processamento e quais são terminais.
-6. DTO de resultado: tempo de sobrevivência, saldo inicial/final, data de esgotamento, mensalidades e eventos.
-7. Como o backend informa dados degradados, timeout e uso de valores padrão.
-8. Unidade e origem do tempo de execução, especialmente se é informado em milissegundos.
-9. Nome, formato e escopo do cabeçalho de idempotência.
-10. Política de CORS para a origem usada durante o desenvolvimento.
-
-## Segurança e limites de integração
-
-- O frontend chama somente o `vault-api` público.
-- Não há chamadas diretas aos microsserviços internos `vault-dados` ou `vault-simulador`.
-- Não há credenciais ou segredos no cliente.
-- Não há repetição automática de `POST`.
-- O cabeçalho de idempotência é opcional e depende de configuração explícita.
-- O limite local do polling não deve ser confundido com cancelamento do processamento do lado do servidor.
+- Autenticação: não há endpoints. Login e cadastro são locais e demonstrativos, mesmo no modo API.
+- Não há listagem, edição ou exclusão de perfis. O navegador guarda os perfis que ele criou ou consultou.

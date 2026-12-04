@@ -43,12 +43,11 @@ Copie `.env.example` para `.env` e ajuste os valores. No PowerShell do Windows, 
 ```env
 VITE_API_BASE_URL=http://localhost:8080
 VITE_USE_MOCKS=true
-# VITE_IDEMPOTENCY_HEADER=
 ```
 
 `http://localhost:8080` é o endereço-base da API, não uma rota completa. O frontend acrescenta os caminhos, por exemplo `/perfis` e `/simulacoes/{id}`. O servidor do frontend continua em `http://localhost:5173`; são dois servidores diferentes. Se o backend estiver em outro computador, substitua `localhost` pelo IP desse computador na rede local e permita a origem do frontend na configuração de CORS.
 
-A porta `8080` confirma apenas onde a API está escutando. Ela não define, por si só, os contratos JSON nem cria rotas de login/cadastro. Como a autenticação ainda não foi especificada, mantenha `VITE_USE_MOCKS=true` para entrar no Vault. Alterar para `false` ativa o modo API, mas os formulários de login/cadastro permanecem bloqueados até o backend fornecer endpoints de autenticação.
+Para usar o back-end (pasta `Back-end/`), defina `VITE_USE_MOCKS=false`. Login e cadastro continuam locais e demonstrativos.
 
 ### Modo Mock
 
@@ -74,9 +73,7 @@ Reinicie o servidor (`npm run dev`). O frontend passa a chamar os endpoints púb
 | Iniciar simulação | `POST /perfis/{id}/simulacoes` |
 | Consultar simulação | `GET /simulacoes/{id}` |
 
-A API deverá permitir CORS para a origem do frontend. Nenhuma senha, chave ou segredo deve ser armazenado no código do cliente.
-
-**Importante sobre os contratos:** o material do projeto informa as rotas, mas não define integralmente os DTOs de requisição/resposta. Os mapeamentos em `src/services/api.ts` são adaptadores provisórios e precisam ser alinhados aos DTOs reais antes da integração definitiva. Consulte `docs/backend-contract.md`.
+O contrato completo está em `docs/backend-contract.md`, e a execução do back-end em `Back-end/readme_plataforma_vault.md`.
 
 ## Estrutura do projeto
 
@@ -150,19 +147,11 @@ Esta autenticação existe somente para demonstração do frontend. Ela não sub
 
 A tela **Esqueci minha senha** demonstra a etapa inicial do fluxo, mas não envia e-mail, não verifica identidade e não altera credenciais. O fluxo real depende de endpoints, emissão/validação de token e serviço de envio de mensagens definidos pelo backend.
 
-## Limitações conhecidas e decisões explícitas
+## Limitações conhecidas
 
-1. O contrato apresentado não define endpoints de listagem, atualização ou exclusão de perfis. O frontend não chama `GET /perfis`, `PUT`, `PATCH` ou `DELETE`.
-2. Edição de um perfil já carregado é mantida como rascunho local. O envio ao servidor cria um perfil novo, por meio de `POST /perfis`.
-3. Os campos de request/response são provisórios até a definição dos DTOs oficiais. As telas não devem ser alteradas para acompanhar mudanças de DTO; ajuste os adaptadores.
-4. O endpoint público de health check agregado não foi informado. Nenhum acesso direto a `vault-dados` ou `vault-simulador` é feito pelo frontend.
-5. O polling termina após um número limitado de consultas. O estado `timeout` do frontend significa que o acompanhamento do navegador atingiu o limite; não prova que o backend interrompeu o processamento.
-6. Não há retry automático de `POST`. O frontend desabilita a ação enquanto o envio está em andamento.
-7. O cabeçalho de idempotência só é enviado quando `VITE_IDEMPOTENCY_HEADER` é configurado com o nome acordado com o backend.
-8. Os dados e resultados mock são fictícios e devem permanecer identificados como demonstração.
-9. Os cenários de desvalorização da moeda e desastre natural são demonstrativos e locais. Não são enviados à API até que o backend defina parâmetros e regras para esses casos.
-10. O contrato não especifica autenticação, criação de conta ou recuperação de senha. Login e cadastro estão limitados ao modo Mock local; o modo API mantém o acesso bloqueado até o backend publicar um contrato de autenticação.
-11. O perfil principal local é criado a partir do nome da conta demonstrativa. Ele não representa um perfil já salvo no backend e não deve ser confundido com o cadastro remoto `POST /perfis`.
+1. Não há endpoints de autenticação, listagem, edição ou exclusão de perfis.
+2. O servidor guarda totais; o detalhamento por item fica só neste navegador.
+3. Os cenários de desvalorização da moeda e desastre natural existem apenas no modo Mock.
 
 ## Teste rápido de compilação
 

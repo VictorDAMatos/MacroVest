@@ -13,7 +13,9 @@ const profileApi = new ApiProfileService();
 const simulationApi = new ApiSimulationService();
 
 let authUser: AuthUser | null = readAuthSession();
-setStorageScope(authUser?.id ?? 'guest');
+// No modo API o armazenamento é separado, para não misturar perfis fictícios com IDs do servidor
+const storageScopeFor = (userId: string): string => USE_MOCKS ? userId : `${userId}-api`;
+setStorageScope(storageScopeFor(authUser?.id ?? 'guest'));
 let authView: 'login' | 'register' | 'forgot' = 'login';
 let authFeedback: { message: string; type: 'success' | 'error' | 'info' } | null = null;
 let recoverySubmitted = false;
@@ -31,7 +33,7 @@ function createAccountProfile(user: AuthUser): FinancialProfile {
   };
 }
 
-const initialProfiles = authUser && USE_MOCKS ? readProfiles([]) : [];
+const initialProfiles = authUser ? readProfiles([]) : [];
 if (authUser && USE_MOCKS && initialProfiles.length === 0) {
   initialProfiles.push(createAccountProfile(authUser));
   writeProfiles(initialProfiles);
@@ -343,7 +345,6 @@ function helpPage(): string {
 }
 
 function authScreen(): string {
-  const unavailable = !USE_MOCKS;
   const themeIcon = resolvedTheme() === 'dark' ? 'moon' : 'sun';
   const modeTitle = authView === 'login' ? 'Boas-vindas de volta' : authView === 'register' ? 'Crie seu espaço' : 'Recuperar acesso';
   const modeDescription = authView === 'login'
@@ -352,42 +353,41 @@ function authScreen(): string {
       ? 'Configure sua conta demonstrativa para começar a explorar o Vault.'
       : 'Informe o e-mail associado à sua conta para conhecer o fluxo de recuperação.';
   const feedback = authFeedback ? `<div class="auth-feedback auth-feedback-${authFeedback.type}" role="status">${icon(authFeedback.type === 'error' ? 'alert' : authFeedback.type === 'success' ? 'check' : 'help')}<span>${escapeHtml(authFeedback.message)}</span></div>` : '';
-  const unavailableNotice = unavailable ? `<div class="auth-feedback auth-feedback-info" role="status">${icon('alert')}<span>A autenticação ainda não possui endpoints definidos no contrato do backend. Ative <code>VITE_USE_MOCKS=true</code> para testar login e cadastro locais.</span></div>` : '';
   let form = '';
   if (authView === 'login') {
     form = `<form id="login-form" class="auth-form" novalidate>
-      <label class="auth-field"><span>E-mail</span><span class="auth-input-wrap">${icon('mail')}<input type="email" name="email" placeholder="voce@exemplo.com" autocomplete="email" required ${unavailable ? 'disabled' : ''}/></span></label>
-      <label class="auth-field"><span>Senha</span><span class="auth-input-wrap">${icon('lock')}<input type="password" name="password" placeholder="Digite sua senha" autocomplete="current-password" required minlength="8" ${unavailable ? 'disabled' : ''}/></span></label>
+      <label class="auth-field"><span>E-mail</span><span class="auth-input-wrap">${icon('mail')}<input type="email" name="email" placeholder="voce@exemplo.com" autocomplete="email" required/></span></label>
+      <label class="auth-field"><span>Senha</span><span class="auth-input-wrap">${icon('lock')}<input type="password" name="password" placeholder="Digite sua senha" autocomplete="current-password" required minlength="8"/></span></label>
       <div class="auth-form-options"><label class="auth-check"><input type="checkbox" name="remember" checked/><span>Manter conectado</span></label><button type="button" class="auth-text-button" data-action="auth-view" data-view="forgot">Esqueci minha senha</button></div>
-      <button class="button button-primary auth-submit" type="submit" ${unavailable ? 'disabled' : ''}>Entrar no Vault ${icon('arrow')}</button>
+      <button class="button button-primary auth-submit" type="submit">Entrar no Vault ${icon('arrow')}</button>
     </form>
     <p class="auth-switch">Ainda não tem uma conta? <button data-action="auth-view" data-view="register">Criar conta</button></p>`;
   } else if (authView === 'register') {
     form = `<form id="register-form" class="auth-form" novalidate>
-      <label class="auth-field"><span>Nome completo</span><span class="auth-input-wrap">${icon('user')}<input type="text" name="name" placeholder="Como podemos chamar você?" autocomplete="name" required minlength="2" ${unavailable ? 'disabled' : ''}/></span></label>
-      <label class="auth-field"><span>E-mail</span><span class="auth-input-wrap">${icon('mail')}<input type="email" name="email" placeholder="voce@exemplo.com" autocomplete="email" required ${unavailable ? 'disabled' : ''}/></span></label>
-      <label class="auth-field"><span>Senha</span><span class="auth-input-wrap">${icon('lock')}<input type="password" name="password" placeholder="Crie uma senha com 8 caracteres ou mais" autocomplete="new-password" required minlength="8" ${unavailable ? 'disabled' : ''}/></span><small>Use pelo menos 8 caracteres.</small></label>
-      <label class="auth-field"><span>Confirmar senha</span><span class="auth-input-wrap">${icon('lock')}<input type="password" name="confirmPassword" placeholder="Digite a senha novamente" autocomplete="new-password" required minlength="8" ${unavailable ? 'disabled' : ''}/></span></label>
-      <label class="auth-check auth-terms"><input type="checkbox" name="acceptDemo" required ${unavailable ? 'disabled' : ''}/><span>Entendo que esta é uma conta demonstrativa, armazenada somente neste navegador.</span></label>
-      <button class="button button-primary auth-submit" type="submit" ${unavailable ? 'disabled' : ''}>Criar minha conta ${icon('arrow')}</button>
+      <label class="auth-field"><span>Nome completo</span><span class="auth-input-wrap">${icon('user')}<input type="text" name="name" placeholder="Como podemos chamar você?" autocomplete="name" required minlength="2"/></span></label>
+      <label class="auth-field"><span>E-mail</span><span class="auth-input-wrap">${icon('mail')}<input type="email" name="email" placeholder="voce@exemplo.com" autocomplete="email" required/></span></label>
+      <label class="auth-field"><span>Senha</span><span class="auth-input-wrap">${icon('lock')}<input type="password" name="password" placeholder="Crie uma senha com 8 caracteres ou mais" autocomplete="new-password" required minlength="8"/></span><small>Use pelo menos 8 caracteres.</small></label>
+      <label class="auth-field"><span>Confirmar senha</span><span class="auth-input-wrap">${icon('lock')}<input type="password" name="confirmPassword" placeholder="Digite a senha novamente" autocomplete="new-password" required minlength="8"/></span></label>
+      <label class="auth-check auth-terms"><input type="checkbox" name="acceptDemo" required/><span>Entendo que esta é uma conta demonstrativa, armazenada somente neste navegador.</span></label>
+      <button class="button button-primary auth-submit" type="submit">Criar minha conta ${icon('arrow')}</button>
     </form>
     <p class="auth-switch">Já possui uma conta? <button data-action="auth-view" data-view="login">Voltar ao login</button></p>`;
   } else {
     form = recoverySubmitted
       ? `<div class="auth-recovery-result"><div class="auth-recovery-icon">${icon('mail')}</div><h3>Solicitação registrada</h3><p>O fluxo demonstrativo foi concluído para <strong>${escapeHtml(recoveryEmail)}</strong>. Nenhum e-mail foi enviado e nenhuma senha foi alterada.</p><button type="button" class="button button-primary auth-submit" data-action="auth-view" data-view="login">Voltar ao login</button></div>`
       : `<form id="forgot-form" class="auth-form" novalidate>
-        <label class="auth-field"><span>E-mail cadastrado</span><span class="auth-input-wrap">${icon('mail')}<input type="email" name="email" placeholder="voce@exemplo.com" autocomplete="email" required ${unavailable ? 'disabled' : ''}/></span></label>
+        <label class="auth-field"><span>E-mail cadastrado</span><span class="auth-input-wrap">${icon('mail')}<input type="email" name="email" placeholder="voce@exemplo.com" autocomplete="email" required/></span></label>
         <div class="auth-inline-note">${icon('info')}<span>No modo demonstrativo, o Vault não envia mensagens. A recuperação real dependerá de um serviço de autenticação e envio de e-mail no backend.</span></div>
-        <button class="button button-primary auth-submit" type="submit" ${unavailable ? 'disabled' : ''}>Continuar ${icon('arrow')}</button>
+        <button class="button button-primary auth-submit" type="submit">Continuar ${icon('arrow')}</button>
       </form>
       <p class="auth-switch">Lembrou sua senha? <button data-action="auth-view" data-view="login">Voltar ao login</button></p>`;
   }
-  return `<main class="auth-screen"><section class="auth-showcase"><div class="auth-showcase-inner"><div class="brand-lockup auth-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div><div class="brand-name">vault<span>.</span></div><div class="brand-caption">FINANCIAL RESILIENCE</div></div></div><div class="auth-showcase-copy"><span class="auth-kicker">PREPARE-SE PARA O IMPREVISÍVEL</span><h1>Seu futuro financeiro merece um plano.</h1><p>Explore cenários, entenda seus limites e descubra por quanto tempo suas reservas podem sustentar sua rotina.</p><div class="auth-feature-list"><div>${icon('shield')}<span><strong>Visão de resiliência</strong><small>Entenda o fôlego das suas reservas.</small></span></div><div>${icon('activity')}<span><strong>Cenários que desafiam</strong><small>Teste diferentes condições econômicas.</small></span></div><div>${icon('chart')}<span><strong>Decisões mais claras</strong><small>Transforme dados em perspectiva.</small></span></div></div></div><div class="auth-showcase-orbit"><div class="auth-orbit auth-orbit-a"></div><div class="auth-orbit auth-orbit-b"></div><div class="auth-core">${icon('shield')}</div><span class="auth-orbit-label auth-label-a">RESILIÊNCIA</span><span class="auth-orbit-label auth-label-b">PLANEJAMENTO</span></div><div class="auth-showcase-foot"><span>Vault · Simulação de sobrevivência financeira</span><span>01 / 03</span></div></div></section><section class="auth-panel"><div class="auth-panel-top"><span class="auth-demo-chip"><i></i>${USE_MOCKS ? 'AMBIENTE DEMONSTRATIVO' : 'MODO API'}</span><button class="icon-button auth-theme-button" data-action="cycle-theme" aria-label="Alternar tema" title="Alternar tema">${icon(themeIcon)}</button></div><div class="auth-card"><div class="auth-card-heading"><span class="eyebrow">${authView === 'login' ? 'ACESSO À SUA CONTA' : authView === 'register' ? 'NOVO POR AQUI?' : 'ACESSO À CONTA'}</span><h2>${modeTitle}</h2><p>${modeDescription}</p></div>${unavailableNotice}${feedback}${form}<div class="auth-security-note">${icon('lock')}<span>Seus dados demonstrativos permanecem neste navegador. Não use senhas bancárias ou reutilizadas.</span></div></div><footer class="auth-footer"><span>© ${new Date().getFullYear()} Vault</span><span>Simulações, não garantias.</span></footer></section></main>`;
+  return `<main class="auth-screen"><section class="auth-showcase"><div class="auth-showcase-inner"><div class="brand-lockup auth-brand"><div class="brand-mark"><span></span><span></span><span></span></div><div><div class="brand-name">vault<span>.</span></div><div class="brand-caption">FINANCIAL RESILIENCE</div></div></div><div class="auth-showcase-copy"><span class="auth-kicker">PREPARE-SE PARA O IMPREVISÍVEL</span><h1>Seu futuro financeiro merece um plano.</h1><p>Explore cenários, entenda seus limites e descubra por quanto tempo suas reservas podem sustentar sua rotina.</p><div class="auth-feature-list"><div>${icon('shield')}<span><strong>Visão de resiliência</strong><small>Entenda o fôlego das suas reservas.</small></span></div><div>${icon('activity')}<span><strong>Cenários que desafiam</strong><small>Teste diferentes condições econômicas.</small></span></div><div>${icon('chart')}<span><strong>Decisões mais claras</strong><small>Transforme dados em perspectiva.</small></span></div></div></div><div class="auth-showcase-orbit"><div class="auth-orbit auth-orbit-a"></div><div class="auth-orbit auth-orbit-b"></div><div class="auth-core">${icon('shield')}</div><span class="auth-orbit-label auth-label-a">RESILIÊNCIA</span><span class="auth-orbit-label auth-label-b">PLANEJAMENTO</span></div><div class="auth-showcase-foot"><span>Vault · Simulação de sobrevivência financeira</span><span>01 / 03</span></div></div></section><section class="auth-panel"><div class="auth-panel-top"><span class="auth-demo-chip"><i></i>${USE_MOCKS ? 'AMBIENTE DEMONSTRATIVO' : 'MODO API'}</span><button class="icon-button auth-theme-button" data-action="cycle-theme" aria-label="Alternar tema" title="Alternar tema">${icon(themeIcon)}</button></div><div class="auth-card"><div class="auth-card-heading"><span class="eyebrow">${authView === 'login' ? 'ACESSO À SUA CONTA' : authView === 'register' ? 'NOVO POR AQUI?' : 'ACESSO À CONTA'}</span><h2>${modeTitle}</h2><p>${modeDescription}</p></div>${feedback}${form}<div class="auth-security-note">${icon('lock')}<span>Seus dados demonstrativos permanecem neste navegador. Não use senhas bancárias ou reutilizadas.</span></div></div><footer class="auth-footer"><span>© ${new Date().getFullYear()} Vault</span><span>Simulações, não garantias.</span></footer></section></main>`;
 }
 
 function activateWorkspace(user: AuthUser): void {
-  setStorageScope(user.id);
-  state.profiles = USE_MOCKS ? readProfiles([]) : [];
+  setStorageScope(storageScopeFor(user.id));
+  state.profiles = readProfiles([]);
   if (USE_MOCKS && state.profiles.length === 0) {
     state.profiles = [createAccountProfile(user)];
     writeProfiles(state.profiles);
@@ -395,7 +395,7 @@ function activateWorkspace(user: AuthUser): void {
   state.activeProfileId = state.profiles[0]?.id ?? null;
   state.lastSimulation = readLastSimulation();
   state.currentSimulation = state.lastSimulation;
-  draft = readDraft() ?? structuredClone(state.profiles[0] ?? createAccountProfile(user));
+  draft = readDraft() ?? structuredClone(state.profiles[0] ?? (USE_MOCKS ? createAccountProfile(user) : createEmptyProfile()));
   state.page = 'dashboard';
   mobileNavOpen = false;
 }
@@ -442,6 +442,7 @@ function validateProfile(profile: FinancialProfile): string | null {
   const allRows = [...profile.income, ...profile.fixedExpenses, ...profile.variableExpenses, ...profile.reserves];
   if (allRows.some((item) => !item.name || !Number.isFinite(item.amount) || item.amount < 0)) return 'Revise os itens financeiros. Todos precisam de nome e valor válido.';
   if (profile.debts.some((item) => !item.name || item.balance < 0 || item.monthlyPayment < 0)) return 'Revise os dados das dívidas.';
+  if (!USE_MOCKS && profile.debts.some((item) => item.balance > 0 && item.monthlyPayment <= 0)) return 'Informe a parcela mensal de cada dívida.';
   if (![...profile.fixedExpenses, ...profile.variableExpenses].length) return 'Cadastre ao menos uma despesa para preparar uma simulação.';
   if (!profile.reserves.length) return 'Cadastre ao menos uma fonte de reserva.';
   return null;
@@ -617,7 +618,6 @@ root.addEventListener('submit', async (event) => {
   const kind = form.dataset.form;
   if (form.id === 'login-form') {
     event.preventDefault();
-    if (!USE_MOCKS) { authFeedback = { type: 'info', message: 'A autenticação da API ainda não foi definida. Ative o modo Mock para testar o acesso local.' }; render(); return; }
     const email = form.querySelector<HTMLInputElement>('[name="email"]')?.value.trim() ?? '';
     const password = form.querySelector<HTMLInputElement>('[name="password"]')?.value ?? '';
     const remember = form.querySelector<HTMLInputElement>('[name="remember"]')?.checked ?? false;
@@ -638,7 +638,6 @@ root.addEventListener('submit', async (event) => {
     return;
   } else if (form.id === 'register-form') {
     event.preventDefault();
-    if (!USE_MOCKS) { authFeedback = { type: 'info', message: 'O cadastro via API depende de um endpoint de autenticação ainda não especificado.' }; render(); return; }
     const name = form.querySelector<HTMLInputElement>('[name="name"]')?.value.trim() ?? '';
     const email = form.querySelector<HTMLInputElement>('[name="email"]')?.value.trim() ?? '';
     const password = form.querySelector<HTMLInputElement>('[name="password"]')?.value ?? '';
@@ -697,6 +696,7 @@ root.addEventListener('submit', async (event) => {
         if (!created.id || created.id.startsWith('draft-')) throw new ApiError('A resposta do cadastro não apresentou um identificador de perfil. Verifique o DTO do endpoint POST /perfis.', 200);
         state.profiles = [...state.profiles.filter((item) => item.id !== created.id), created];
         state.activeProfileId = created.id;
+        writeProfiles(state.profiles);
         draft = structuredClone(created);
         toast('Perfil enviado e retornado pela API.', 'success');
       }
@@ -717,6 +717,7 @@ root.addEventListener('submit', async (event) => {
       if (!loaded.id) loaded.id = id;
       state.profiles = [...state.profiles.filter((item) => item.id !== loaded.id), loaded];
       state.activeProfileId = loaded.id;
+      writeProfiles(state.profiles);
       draft = structuredClone(loaded);
       render(); toast('Perfil consultado com sucesso.', 'success');
     } catch (error) {
