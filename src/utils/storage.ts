@@ -2,6 +2,8 @@ import type { AccessibilitySettings, FinancialProfile, Preferences, SimulationRe
 
 const KEYS = {
   profiles: 'vault.mock.profiles.v1',
+  profilesInitialized: 'vault.mock.profiles.initialized.v1',
+  activeProfileId: 'vault.activeProfileId.v1',
   drafts: 'vault.profile.drafts.v1',
   lastSimulation: 'vault.lastSimulation.v1',
   preferences: 'vault.preferences.v1',
@@ -22,8 +24,24 @@ const safeParse = <T>(raw: string | null, fallback: T): T => {
 export const readProfiles = (fallback: FinancialProfile[]): FinancialProfile[] =>
   safeParse(localStorage.getItem(scopedKey(KEYS.profiles)), fallback);
 
-export const writeProfiles = (profiles: FinancialProfile[]): void =>
+export const writeProfiles = (profiles: FinancialProfile[]): void => {
   localStorage.setItem(scopedKey(KEYS.profiles), JSON.stringify(profiles));
+  localStorage.setItem(scopedKey(KEYS.profilesInitialized), 'true');
+};
+
+export const hasInitializedProfiles = (): boolean =>
+  localStorage.getItem(scopedKey(KEYS.profilesInitialized)) === 'true';
+
+export const markProfilesInitialized = (): void =>
+  localStorage.setItem(scopedKey(KEYS.profilesInitialized), 'true');
+
+export const readActiveProfileId = (): string | null =>
+  localStorage.getItem(scopedKey(KEYS.activeProfileId));
+
+export const writeActiveProfileId = (profileId: string | null): void => {
+  if (profileId) localStorage.setItem(scopedKey(KEYS.activeProfileId), profileId);
+  else localStorage.removeItem(scopedKey(KEYS.activeProfileId));
+};
 
 export const readDraft = (): FinancialProfile | null =>
   safeParse<FinancialProfile | null>(localStorage.getItem(scopedKey(KEYS.drafts)), null);
@@ -34,8 +52,10 @@ export const writeDraft = (draft: FinancialProfile): void =>
 export const readLastSimulation = (): SimulationResult | null =>
   safeParse<SimulationResult | null>(localStorage.getItem(scopedKey(KEYS.lastSimulation)), null);
 
-export const writeLastSimulation = (result: SimulationResult): void =>
-  localStorage.setItem(scopedKey(KEYS.lastSimulation), JSON.stringify(result));
+export const writeLastSimulation = (result: SimulationResult | null): void => {
+  if (result) localStorage.setItem(scopedKey(KEYS.lastSimulation), JSON.stringify(result));
+  else localStorage.removeItem(scopedKey(KEYS.lastSimulation));
+};
 
 const defaultAccessibility: AccessibilitySettings = {
   fontScale: 'normal', highContrast: false, reduceMotion: false,

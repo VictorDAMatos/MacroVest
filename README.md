@@ -130,6 +130,8 @@ vault-frontend/
 - Dashboard com indicadores de renda, despesas, reservas e dívidas.
 - Perfil financeiro com fontes de renda, despesas fixas/variáveis, reservas e dívidas dinâmicas.
 - Cadastro de perfis e consulta por ID no modo API.
+- Seletor explícito do perfil usado em cada simulação; o ID escolhido é preservado e enviado ao serviço de simulação, sem depender da posição na lista.
+- Reordenação de perfis com persistência local no modo Mock e exclusão de perfis com confirmação, incluindo limpeza do resultado associado e escolha automática de outro perfil ativo.
 - Rascunhos locais separados dos perfis cadastrados no servidor.
 - Três políticas de consumo selecionáveis.
 - Cenários mock para reserva reduzida, alto comprometimento, evento inesperado, indisponibilidade da inflação, desvalorização da moeda e desastre natural.
@@ -152,7 +154,7 @@ A tela **Esqueci minha senha** demonstra a etapa inicial do fluxo, mas não envi
 
 ## Limitações conhecidas e decisões explícitas
 
-1. O contrato apresentado não define endpoints de listagem, atualização ou exclusão de perfis. O frontend não chama `GET /perfis`, `PUT`, `PATCH` ou `DELETE`.
+1. O contrato apresentado não define endpoints de listagem, atualização ou exclusão de perfis. O frontend não chama `GET /perfis`, `PUT`, `PATCH` ou `DELETE`. Por isso, reordenação persistente e exclusão funcionam somente no modo Mock; no modo API, a ordem é apenas de apresentação durante a sessão e a ação de excluir fica desabilitada.
 2. Edição de um perfil já carregado é mantida como rascunho local. O envio ao servidor cria um perfil novo, por meio de `POST /perfis`.
 3. Os campos de request/response são provisórios até a definição dos DTOs oficiais. As telas não devem ser alteradas para acompanhar mudanças de DTO; ajuste os adaptadores.
 4. O endpoint público de health check agregado não foi informado. Nenhum acesso direto a `vault-dados` ou `vault-simulador` é feito pelo frontend.

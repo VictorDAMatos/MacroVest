@@ -36,6 +36,8 @@ Para manter a autenticação demonstrativa enquanto o backend não define login 
 
 Não foram especificadas rotas públicas para listar perfis, alterar ou excluir perfis. Também não foi especificada uma rota pública agregada de health check.
 
+Na interface, a seleção do perfil para uma simulação é explícita: o `profileId` selecionado é usado para chamar `POST /perfis/{id}/simulacoes`, e o resultado permanece associado a esse mesmo ID. No modo Mock, a ordem dos perfis é salva localmente e a exclusão remove o perfil e o último resultado relacionado. No modo API, não se inventa uma rota `DELETE` nem uma operação de ordenação: a exclusão é desabilitada e a reordenação afeta apenas a ordem visual da sessão atual. Para permitir essas operações de forma persistente no servidor, o backend deverá publicar e documentar os endpoints correspondentes.
+
 ## Adaptadores provisórios implementados
 
 Todos estão centralizados em `src/services/api.ts`.

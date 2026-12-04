@@ -4,7 +4,7 @@ import { ApiProfileService, ApiSimulationService, USE_MOCKS, API_BASE_URL } from
 import { ApiError } from './services/errors.js';
 import { clearAuthSession, readAuthSession, registerLocalAccount, signInLocalAccount, type AuthUser } from './services/auth.js';
 import { dateTime, escapeHtml, money, number, parseMoneyInput, shortName } from './utils/format.js';
-import { readDraft, readLastSimulation, readPreferences, readProfiles, setStorageScope, writeDraft, writeLastSimulation, writePreferences, writeProfiles } from './utils/storage.js';
+import { hasInitializedProfiles, markProfilesInitialized, readActiveProfileId, readDraft, readLastSimulation, readPreferences, readProfiles, setStorageScope, writeActiveProfileId, writeDraft, writeLastSimulation, writePreferences, writeProfiles } from './utils/storage.js';
 
 const root = document.querySelector<HTMLDivElement>('#app');
 if (!root) throw new Error('Elemento principal da aplicação não encontrado.');
@@ -32,21 +32,32 @@ function createAccountProfile(user: AuthUser): FinancialProfile {
 }
 
 const initialProfiles = authUser && USE_MOCKS ? readProfiles([]) : [];
-if (authUser && USE_MOCKS && initialProfiles.length === 0) {
-  initialProfiles.push(createAccountProfile(authUser));
-  writeProfiles(initialProfiles);
+if (authUser && USE_MOCKS) {
+  if (initialProfiles.length === 0 && !hasInitializedProfiles()) {
+    initialProfiles.push(createAccountProfile(authUser));
+    writeProfiles(initialProfiles);
+  } else if (!hasInitializedProfiles()) {
+    markProfilesInitialized();
+  }
 }
+const savedActiveProfileId = authUser && USE_MOCKS ? readActiveProfileId() : null;
+const initialActiveProfileId = initialProfiles.some((profile) => profile.id === savedActiveProfileId)
+  ? savedActiveProfileId
+  : initialProfiles[0]?.id ?? null;
 
 const state: AppState = {
   page: 'dashboard',
   profiles: initialProfiles,
-  activeProfileId: initialProfiles[0]?.id ?? null,
+  activeProfileId: initialActiveProfileId,
   lastSimulation: readLastSimulation(),
   currentSimulation: readLastSimulation(),
   preferences: readPreferences(),
 };
+if (authUser && USE_MOCKS) writeActiveProfileId(state.activeProfileId);
 
-let draft: FinancialProfile = readDraft() ?? structuredClone(state.profiles[0] ?? (authUser ? createAccountProfile(authUser) : createEmptyProfile()));
+let draft: FinancialProfile = readDraft() ?? structuredClone(state.profiles.find((profile) => profile.id === state.activeProfileId) ?? createEmptyProfile());
+let selectedPolicy: Policy = 'standard';
+let selectedScenario: MockScenario = 'base';
 let running = false;
 let runningPhase: 'sending' | 'submitted' | 'processing' = 'sending';
 let mobileNavOpen = false;
@@ -70,6 +81,9 @@ const iconPaths: Record<string, string> = {
   shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  'arrow-up': '<path d="m6 14 6-6 6 6"/>',
+  'arrow-down': '<path d="m6 10 6 6 6-6"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2m3 0-.9 14H5.9L5 6m4 4v6m6-6v6"/>',
   alert: '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5m0 3h.01"/>',
   file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h5M9 13h6m-6 4h6"/>',
   external: '<path d="M14 4h6v6m0-6-9 9"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
@@ -270,7 +284,7 @@ function profilePage(): string {
   const editingExisting = state.profiles.some((item) => item.id === draft.id);
   const apiLookup = !USE_MOCKS ? `<form class="api-lookup" data-form="lookup-profile"><label class="field"><span>Consultar perfil pela API</span><input class="input" name="profileId" placeholder="Informe o ID retornado pelo servidor" required /></label><button class="button button-secondary" type="submit">Consultar ${icon('arrow')}</button></form>` : '';
   return `<section class="profile-layout">
-    <aside class="surface profile-aside"><div class="panel-heading"><div><span class="eyebrow">PERFIS DISPONÍVEIS</span><h3>Seus cenários</h3></div><span class="count-badge">${state.profiles.length}</span></div><div class="profile-list">${state.profiles.length ? state.profiles.map((item) => `<button class="profile-list-item ${item.id === state.activeProfileId ? 'selected' : ''}" data-action="select-profile" data-id="${escapeHtml(item.id)}"><span class="profile-list-avatar">${escapeHtml(shortName(item.name).slice(0, 1).toUpperCase())}</span><span><strong>${escapeHtml(item.name)}</strong><small>${money(profileTotals(item).reserves)} em reservas</small></span>${item.id === state.activeProfileId ? icon('check') : ''}</button>`).join('') : '<div class="list-empty">Nenhum perfil carregado nesta sessão.</div>'}</div><button class="button button-secondary button-full" data-action="new-draft">${icon('plus')} Novo perfil</button>${apiLookup}<div class="profile-aside-note">${icon('help')}<span>A API documentada não disponibiliza listagem, edição ou exclusão de perfis.</span></div></aside>
+    <aside class="surface profile-aside"><div class="panel-heading"><div><span class="eyebrow">PERFIS DISPONÍVEIS</span><h3>Seus cenários</h3></div><span class="count-badge">${state.profiles.length}</span></div><div class="profile-list">${state.profiles.length ? state.profiles.map((item, index) => `<div class="profile-list-row"><button class="profile-list-item ${item.id === state.activeProfileId ? 'selected' : ''}" data-action="select-profile" data-id="${escapeHtml(item.id)}" aria-pressed="${item.id === state.activeProfileId}"><span class="profile-list-avatar">${escapeHtml(shortName(item.name).slice(0, 1).toUpperCase())}</span><span><strong>${escapeHtml(item.name)}</strong><small>${money(profileTotals(item).reserves)} em reservas</small></span>${item.id === state.activeProfileId ? icon('check') : ''}</button><div class="profile-list-actions"><button type="button" class="icon-button profile-order-button" data-action="move-profile" data-direction="up" data-id="${escapeHtml(item.id)}" aria-label="Mover ${escapeHtml(item.name)} para cima" title="Mover para cima" ${index === 0 || running ? 'disabled' : ''}>${icon('arrow-up')}</button><button type="button" class="icon-button profile-order-button" data-action="move-profile" data-direction="down" data-id="${escapeHtml(item.id)}" aria-label="Mover ${escapeHtml(item.name)} para baixo" title="Mover para baixo" ${index === state.profiles.length - 1 || running ? 'disabled' : ''}>${icon('arrow-down')}</button><button type="button" class="icon-button profile-delete-button" data-action="delete-profile" data-id="${escapeHtml(item.id)}" aria-label="Excluir perfil ${escapeHtml(item.name)}" title="${USE_MOCKS ? 'Excluir perfil' : 'Exclusão indisponível sem endpoint na API'}" ${!USE_MOCKS || running ? 'disabled' : ''}>${icon('trash')}</button></div></div>`).join('') : '<div class="list-empty">Nenhum perfil carregado nesta sessão.</div>'}</div><button class="button button-secondary button-full" data-action="new-draft">${icon('plus')} Novo perfil</button>${apiLookup}<div class="profile-aside-note">${icon('help')}<span>${USE_MOCKS ? 'Reordene os perfis com as setas. A exclusão remove o perfil e o resultado associado neste navegador.' : 'A ordem só pode ser ajustada nesta sessão. A API documentada ainda não oferece endpoint de exclusão ou atualização da ordem.'}</span></div></aside>
     <div class="profile-editor-column"><form id="profile-form" class="surface profile-editor" novalidate><div class="editor-title-row"><div><span class="eyebrow">DADOS FINANCEIROS</span><h2>${draft.id === `account-profile-${authUser?.id}` ? `Perfil principal: ${escapeHtml(draft.name)}` : draft.name ? `Rascunho: ${escapeHtml(draft.name)}` : 'Novo perfil financeiro'}</h2><p>Complete os dados financeiros vinculados à sua conta.</p></div><span class="draft-badge">${icon('file')} ${draft.id === `account-profile-${authUser?.id}` ? 'Perfil da conta' : editingExisting ? 'Perfil salvo' : 'Rascunho local'}</span></div>
       <div class="notice notice-info account-profile-note">${icon('user')}<div><strong>Conta Vault: ${escapeHtml(authUser?.name ?? '')}</strong><span>${escapeHtml(authUser?.email ?? '')} · O perfil principal utiliza o nome informado durante a criação da conta. Complete abaixo sua renda, despesas, reservas e dívidas.</span></div></div>
       <section class="form-section"><div class="form-section-heading"><div><h3>Informações gerais</h3><p>Identifique este cenário financeiro. O perfil principal começa com o nome cadastrado na conta.</p></div></div><div class="form-grid"><label class="field field-span-2"><span>Nome do perfil <b>*</b></span><input class="input" name="profileName" value="${escapeHtml(draft.name)}" maxlength="70" placeholder="Ex.: Cenário familiar atual" required /></label><label class="field field-span-2"><span>Descrição</span><textarea class="input textarea" name="profileDescription" maxlength="220" placeholder="Breve identificação do cenário financeiro">${escapeHtml(draft.description)}</textarea></label></div></section>
@@ -288,11 +302,12 @@ function simulationPage(): string {
   const policyCards: Policy[] = ['standard', 'economic', 'emergency'];
   return `<section class="simulation-layout">
     <div class="simulation-main">
-      <article class="surface simulation-config"><div class="step-heading"><span class="step-number">01</span><div><h2>Escolha o perfil financeiro</h2><p>O perfil define os dados considerados nesta execução.</p></div></div>
-        ${profile ? `<div class="selected-profile-card"><div class="selected-profile-icon">${icon('user')}</div><div><strong>${escapeHtml(profile.name)}</strong><span>${money(totals!.reserves)} em reservas <i>•</i> ${money(totals!.expenses)} em despesas mensais</span></div><button class="text-button" data-action="navigate" data-page="profile">Alterar</button></div>${profileSetupError ? `<div class="notice notice-info">${icon('info')}<div><strong>Perfil ainda incompleto</strong><span>${escapeHtml(profileSetupError)} Complete os dados antes de executar uma simulação.</span><button class="text-button" data-action="navigate" data-page="profile">Completar perfil financeiro ${icon('arrow')}</button></div></div>` : ''}` : `<div class="notice notice-warning">${icon('alert')}<div><strong>Nenhum perfil disponível</strong><span>Cadastre ou consulte um perfil antes de iniciar uma simulação.</span><button class="text-button" data-action="navigate" data-page="profile">Abrir perfil financeiro ${icon('arrow')}</button></div></div>`}
+      <article class="surface simulation-config"><div class="step-heading"><span class="step-number">01</span><div><h2>Escolha o perfil financeiro</h2><p>Selecione explicitamente qual cenário será usado nesta execução.</p></div></div>
+        ${state.profiles.length ? `<label class="field simulation-profile-picker"><span>Perfil que será simulado</span><select class="input" id="simulation-profile-select" aria-describedby="simulation-profile-help">${state.profiles.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === state.activeProfileId ? 'selected' : ''}>${escapeHtml(item.name)}</option>`).join('')}</select><small id="simulation-profile-help" class="field-help">A simulação será vinculada somente ao perfil selecionado acima, independentemente da posição dele na lista.</small></label>` : ''}
+        ${profile ? `<div class="selected-profile-card"><div class="selected-profile-icon">${icon('user')}</div><div><strong>${escapeHtml(profile.name)}</strong><span>${money(totals!.reserves)} em reservas <i>•</i> ${money(totals!.expenses)} em despesas mensais</span></div><button class="text-button" data-action="navigate" data-page="profile">Editar dados</button></div>${profileSetupError ? `<div class="notice notice-info">${icon('info')}<div><strong>Perfil ainda incompleto</strong><span>${escapeHtml(profileSetupError)} Complete os dados antes de executar uma simulação.</span><button class="text-button" data-action="navigate" data-page="profile">Completar perfil financeiro ${icon('arrow')}</button></div></div>` : ''}` : `<div class="notice notice-warning">${icon('alert')}<div><strong>Nenhum perfil disponível</strong><span>Cadastre ou consulte um perfil antes de iniciar uma simulação.</span><button class="text-button" data-action="navigate" data-page="profile">Abrir perfil financeiro ${icon('arrow')}</button></div></div>`}
       </article>
-      <article class="surface simulation-config"><div class="step-heading"><span class="step-number">02</span><div><h2>Defina a política de consumo</h2><p>Escolha a estratégia que será enviada ao motor de simulação.</p></div></div><div class="policy-grid">${policyCards.map((policy, index) => `<label class="policy-card"><input type="radio" name="policy" value="${policy}" ${index === 0 ? 'checked' : ''}/><span class="policy-check">${icon('check')}</span><span class="policy-icon">${icon(index === 0 ? 'activity' : index === 1 ? 'wallet' : 'shield')}</span><strong>${policyLabel(policy)}</strong><small>${policyDescription(policy)}</small><span class="policy-foot">${index === 0 ? 'Referência' : index === 1 ? 'Contenção' : 'Restrição'}</span></label>`).join('')}</div></article>
-      ${USE_MOCKS ? `<article class="surface simulation-config"><div class="step-heading"><span class="step-number">03</span><div><h2>Explore um cenário demonstrativo</h2><p>Alterne entre dados fictícios para visualizar diferentes respostas da interface.</p></div></div><div class="scenario-grid">${mockScenarios.map((scenario, index) => `<label class="scenario-option"><input type="radio" name="scenario" value="${scenario.value}" ${index === 0 ? 'checked' : ''}/><span><strong>${scenario.label}</strong><small>${scenario.description}</small></span></label>`).join('')}</div></article>` : ''}
+      <article class="surface simulation-config"><div class="step-heading"><span class="step-number">02</span><div><h2>Defina a política de consumo</h2><p>Escolha a estratégia que será enviada ao motor de simulação.</p></div></div><div class="policy-grid">${policyCards.map((policy, index) => `<label class="policy-card"><input type="radio" name="policy" value="${policy}" ${policy === selectedPolicy ? 'checked' : ''}/><span class="policy-check">${icon('check')}</span><span class="policy-icon">${icon(index === 0 ? 'activity' : index === 1 ? 'wallet' : 'shield')}</span><strong>${policyLabel(policy)}</strong><small>${policyDescription(policy)}</small><span class="policy-foot">${index === 0 ? 'Referência' : index === 1 ? 'Contenção' : 'Restrição'}</span></label>`).join('')}</div></article>
+      ${USE_MOCKS ? `<article class="surface simulation-config"><div class="step-heading"><span class="step-number">03</span><div><h2>Explore um cenário demonstrativo</h2><p>Alterne entre dados fictícios para visualizar diferentes respostas da interface.</p></div></div><div class="scenario-grid">${mockScenarios.map((scenario) => `<label class="scenario-option"><input type="radio" name="scenario" value="${scenario.value}" ${scenario.value === selectedScenario ? 'checked' : ''}/><span><strong>${scenario.label}</strong><small>${scenario.description}</small></span></label>`).join('')}</div></article>` : ''}
       <div class="simulation-actions"><p>${icon('shield')} A simulação usa apenas os dados do perfil selecionado.</p><button class="button button-primary button-large" data-action="run-simulation" ${!profile || Boolean(profileSetupError) || running ? 'disabled' : ''}>${running ? '<span class="spinner"></span> ' + (runningPhase === 'sending' ? 'Enviando solicitação...' : runningPhase === 'submitted' ? 'Solicitação recebida...' : 'Aguardando resultado...') : `${icon('activity')} Iniciar simulação ${icon('arrow')}`}</button></div>
     </div>
     <aside class="simulation-aside"><article class="surface simulation-summary"><span class="eyebrow">RESUMO DA EXECUÇÃO</span><h3>O que será considerado</h3>${profile ? `<div class="summary-line"><span>Renda mensal</span><strong>${money(totals!.income)}</strong></div><div class="summary-line"><span>Despesas mensais</span><strong>${money(totals!.expenses)}</strong></div><div class="summary-line"><span>Reservas</span><strong>${money(totals!.reserves)}</strong></div><div class="summary-line"><span>Dívidas</span><strong>${money(totals!.debts)}</strong></div><div class="summary-total"><span>Saldo reservado considerado</span><strong>${money(totals!.reserves)}</strong></div>` : '<p class="muted-copy">Selecione um perfil para montar o resumo.</p>'}<div class="summary-footnote">${icon('info')}<span>As regras de cálculo e os efeitos quantitativos de cada política são definidos pelo backend.</span></div></article><article class="surface info-card"><div class="info-card-icon">${icon('clock')}</div><div><strong>Processamento assíncrono</strong><p>A tela acompanhará o estado informado pela API. Sem percentual real, o progresso será indeterminado.</p></div></article></aside>
@@ -337,7 +352,7 @@ function helpPage(): string {
     ['Como interpretar o resultado degradado?', 'Significa que parte dos dados esperados não estava disponível ou que o serviço utilizou valores padrão. Consulte os avisos e os metadados de processamento antes de interpretar a projeção.'],
     ['Por que há dados demonstrativos?', 'No modo Mock, o Vault utiliza perfis e resultados fictícios para permitir testar a interface antes da disponibilidade do backend. Esses valores não devem ser tratados como previsões reais.'],
     ['O que é inflação projetada?', 'É a premissa utilizada pelo simulador para representar possíveis alterações de preços ao longo do período. A origem, o valor e a disponibilidade dessa informação devem ser apresentados conforme o retorno do backend.'],
-    ['Posso editar ou excluir um perfil salvo?', 'O contrato apresentado para esta etapa contempla criação e consulta por identificador, mas não define endpoints de atualização, exclusão ou listagem. O Vault mantém rascunhos editáveis localmente até que essas operações sejam especificadas.'],
+    ['Posso editar, reordenar ou excluir um perfil salvo?', 'No modo Mock, é possível editar, reordenar com as setas e excluir perfis. A exclusão pede confirmação e também remove o último resultado associado ao perfil. No modo API, o contrato ainda não define endpoints de atualização, exclusão ou ordenação persistente; por isso, essas operações não são enviadas ao servidor.'],
   ];
   return `<section class="help-layout"><article class="surface help-intro"><div class="help-intro-icon">${icon('help')}</div><div><span class="eyebrow">GUIA DO VAULT</span><h2>Planejar começa por entender.</h2><p>Consulte as explicações para interpretar cenários, políticas e informações de processamento.</p></div></article><article class="surface faq-panel"><div class="panel-heading"><div><span class="eyebrow">PERGUNTAS FREQUENTES</span><h3>Conceitos e utilização</h3></div></div>${entries.map(([question, answer], index) => `<details class="faq-item" ${index === 0 ? 'open' : ''}><summary>${escapeHtml(question)}${icon('chevron')}</summary><p>${escapeHtml(answer)}</p></details>`).join('')}</article><article class="surface disclaimer-panel"><div class="disclaimer-icon">${icon('shield')}</div><div><strong>Uso responsável</strong><p>O Vault é uma ferramenta de simulação. Os resultados são projeções condicionadas aos dados fornecidos e às premissas disponíveis. Não são garantia de resultado, recomendação de investimento ou aconselhamento financeiro.</p></div></article></section>`;
 }
@@ -388,14 +403,20 @@ function authScreen(): string {
 function activateWorkspace(user: AuthUser): void {
   setStorageScope(user.id);
   state.profiles = USE_MOCKS ? readProfiles([]) : [];
-  if (USE_MOCKS && state.profiles.length === 0) {
+  if (USE_MOCKS && state.profiles.length === 0 && !hasInitializedProfiles()) {
     state.profiles = [createAccountProfile(user)];
     writeProfiles(state.profiles);
+  } else if (USE_MOCKS && !hasInitializedProfiles()) {
+    markProfilesInitialized();
   }
-  state.activeProfileId = state.profiles[0]?.id ?? null;
+  const persistedActiveId = USE_MOCKS ? readActiveProfileId() : null;
+  state.activeProfileId = state.profiles.some((profile) => profile.id === persistedActiveId)
+    ? persistedActiveId
+    : state.profiles[0]?.id ?? null;
+  writeActiveProfileId(state.activeProfileId);
   state.lastSimulation = readLastSimulation();
   state.currentSimulation = state.lastSimulation;
-  draft = readDraft() ?? structuredClone(state.profiles[0] ?? createAccountProfile(user));
+  draft = readDraft() ?? structuredClone(activeProfile() ?? createEmptyProfile());
   state.page = 'dashboard';
   mobileNavOpen = false;
 }
@@ -448,11 +469,11 @@ function validateProfile(profile: FinancialProfile): string | null {
 }
 
 function collectSelectedPolicy(): Policy {
-  return document.querySelector<HTMLInputElement>('input[name="policy"]:checked')?.value as Policy ?? 'standard';
+  return selectedPolicy;
 }
 
 function collectSelectedScenario(): MockScenario {
-  return document.querySelector<HTMLInputElement>('input[name="scenario"]:checked')?.value as MockScenario ?? 'base';
+  return selectedScenario;
 }
 
 function applyAccessibilityChange(key: keyof AccessibilitySettings, value: AccessibilitySettings[keyof AccessibilitySettings]): void {
@@ -462,7 +483,9 @@ function applyAccessibilityChange(key: keyof AccessibilitySettings, value: Acces
 }
 
 async function runSimulation(): Promise<void> {
-  const profile = activeProfile();
+  const selectedProfileId = state.activeProfileId;
+  const currentProfile = state.profiles.find((item) => item.id === selectedProfileId) ?? null;
+  const profile = currentProfile ? structuredClone(currentProfile) : null;
   if (!profile) {
     toast('Cadastre ou consulte um perfil antes de iniciar a simulação.', 'error');
     return;
@@ -494,6 +517,9 @@ async function runSimulation(): Promise<void> {
         if (status === 'processing') runningPhase = 'processing';
         if (running) render();
       });
+    }
+    if (result.profileId !== profile.id) {
+      throw new Error('A simulação retornou um resultado associado a outro perfil. O resultado não foi salvo.');
     }
     state.currentSimulation = result;
     state.lastSimulation = result;
@@ -568,10 +594,59 @@ root.addEventListener('click', async (event) => {
       render(); toast('Tamanho do texto atualizado.', 'success'); break;
     }
     case 'select-profile': {
-      state.activeProfileId = target.dataset.id ?? null;
+      const requestedId = target.dataset.id ?? null;
+      if (!state.profiles.some((item) => item.id === requestedId)) break;
+      state.activeProfileId = requestedId;
+      writeActiveProfileId(state.activeProfileId);
       const selected = activeProfile();
-      if (selected) draft = structuredClone(selected);
+      if (selected) { draft = structuredClone(selected); writeDraft(draft); }
       state.page = 'profile'; render(); break;
+    }
+    case 'move-profile': {
+      if (running) { toast('Aguarde a simulação terminar antes de reorganizar os perfis.', 'info'); break; }
+      const profileId = target.dataset.id;
+      const direction = target.dataset.direction;
+      const index = state.profiles.findIndex((item) => item.id === profileId);
+      const nextIndex = index + (direction === 'up' ? -1 : direction === 'down' ? 1 : 0);
+      if (index < 0 || nextIndex < 0 || nextIndex >= state.profiles.length) break;
+      const reordered = [...state.profiles];
+      [reordered[index], reordered[nextIndex]] = [reordered[nextIndex], reordered[index]];
+      state.profiles = reordered;
+      if (USE_MOCKS) writeProfiles(state.profiles);
+      render();
+      toast(USE_MOCKS ? 'Ordem dos perfis atualizada e salva.' : 'Ordem alterada nesta sessão. A API ainda não oferece persistência dessa ordem.', 'success');
+      break;
+    }
+    case 'delete-profile': {
+      if (!USE_MOCKS) { toast('A API ainda não disponibiliza um endpoint DELETE para perfis. Nenhum dado foi removido.', 'info'); break; }
+      if (running) { toast('Aguarde a simulação terminar antes de excluir um perfil.', 'info'); break; }
+      const profileId = target.dataset.id;
+      const profileIndex = state.profiles.findIndex((item) => item.id === profileId);
+      if (profileIndex < 0) break;
+      const profileToDelete = state.profiles[profileIndex];
+      const confirmed = window.confirm(`Excluir o perfil “${profileToDelete.name}”?\n\nEsta ação removerá os dados financeiros deste perfil deste navegador. O resultado de simulação associado a ele também será removido.`);
+      if (!confirmed) break;
+      state.profiles = state.profiles.filter((item) => item.id !== profileId);
+      writeProfiles(state.profiles);
+      if (state.activeProfileId === profileId) {
+        const nextProfile = state.profiles[Math.min(profileIndex, state.profiles.length - 1)] ?? null;
+        state.activeProfileId = nextProfile?.id ?? null;
+        writeActiveProfileId(state.activeProfileId);
+      }
+      if (draft.id === profileId) {
+        draft = structuredClone(activeProfile() ?? createEmptyProfile());
+        writeDraft(draft);
+      }
+      const retainedResult = [state.currentSimulation, state.lastSimulation].find((item) => item && item.profileId !== profileId) ?? null;
+      if (state.currentSimulation?.profileId === profileId || state.lastSimulation?.profileId === profileId) {
+        state.currentSimulation = retainedResult;
+        state.lastSimulation = retainedResult;
+        writeLastSimulation(retainedResult);
+      }
+      if (state.page === 'result' && !selectedResult()) state.page = 'simulation';
+      render();
+      toast(`Perfil “${profileToDelete.name}” excluído.`, 'success');
+      break;
     }
     case 'new-draft': {
       draft = createEmptyProfile(); state.page = 'profile'; render(); break;
@@ -607,9 +682,23 @@ root.addEventListener('click', async (event) => {
 });
 
 root.addEventListener('change', (event) => {
-  const target = event.target as HTMLInputElement;
-  if (target.dataset.setting === 'highContrast') applyAccessibilityChange('highContrast', target.checked);
-  if (target.dataset.setting === 'reduceMotion') applyAccessibilityChange('reduceMotion', target.checked);
+  const target = event.target;
+  if (target instanceof HTMLInputElement) {
+    if (target.dataset.setting === 'highContrast') applyAccessibilityChange('highContrast', target.checked);
+    if (target.dataset.setting === 'reduceMotion') applyAccessibilityChange('reduceMotion', target.checked);
+    if (target.name === 'policy' && ['standard', 'economic', 'emergency'].includes(target.value)) selectedPolicy = target.value as Policy;
+    if (target.name === 'scenario' && mockScenarios.some((scenario) => scenario.value === target.value)) selectedScenario = target.value as MockScenario;
+  }
+  if (target instanceof HTMLSelectElement && target.id === 'simulation-profile-select') {
+    const selected = state.profiles.find((item) => item.id === target.value);
+    if (!selected) return;
+    state.activeProfileId = selected.id;
+    writeActiveProfileId(selected.id);
+    draft = structuredClone(selected);
+    writeDraft(draft);
+    render();
+    toast(`Perfil “${selected.name}” selecionado para a simulação.`, 'success');
+  }
 });
 
 root.addEventListener('submit', async (event) => {
@@ -690,6 +779,7 @@ root.addEventListener('submit', async (event) => {
           : [...state.profiles, saved];
         writeProfiles(state.profiles);
         state.activeProfileId = saved.id;
+        writeActiveProfileId(state.activeProfileId);
         draft = structuredClone(saved);
         toast(existing ? 'Perfil atualizado neste navegador.' : 'Perfil demonstrativo cadastrado com sucesso.', 'success');
       } else {
@@ -697,6 +787,7 @@ root.addEventListener('submit', async (event) => {
         if (!created.id || created.id.startsWith('draft-')) throw new ApiError('A resposta do cadastro não apresentou um identificador de perfil. Verifique o DTO do endpoint POST /perfis.', 200);
         state.profiles = [...state.profiles.filter((item) => item.id !== created.id), created];
         state.activeProfileId = created.id;
+        writeActiveProfileId(state.activeProfileId);
         draft = structuredClone(created);
         toast('Perfil enviado e retornado pela API.', 'success');
       }
@@ -717,6 +808,7 @@ root.addEventListener('submit', async (event) => {
       if (!loaded.id) loaded.id = id;
       state.profiles = [...state.profiles.filter((item) => item.id !== loaded.id), loaded];
       state.activeProfileId = loaded.id;
+      writeActiveProfileId(state.activeProfileId);
       draft = structuredClone(loaded);
       render(); toast('Perfil consultado com sucesso.', 'success');
     } catch (error) {

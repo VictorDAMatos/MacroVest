@@ -246,7 +246,14 @@ h1, h2, h3 { font-family: 'Manrope', 'DM Sans', sans-serif; }
 .profile-layout { display: grid; grid-template-columns: 245px minmax(0, 1fr); align-items: start; gap: 14px; }
 .profile-aside { padding: 17px; position: sticky; top: 18px; }
 .count-badge { display: grid; place-items: center; min-width: 23px; height: 23px; padding: 0 6px; background: var(--surface-2); border: 1px solid var(--line); color: var(--muted); border-radius: 7px; font-size: 0.6429rem; font-weight: 700; }
-.profile-list { display: grid; gap: 6px; margin: 5px 0 13px; }
+.profile-list { display: grid; gap: 8px; margin: 5px 0 13px; }
+.profile-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px; }
+.profile-list-actions { display: inline-flex; align-items: center; gap: 1px; }
+.profile-list-actions .icon-button { width: 27px; height: 29px; }
+.profile-list-actions .icon { width: 14px; height: 14px; }
+.profile-order-button:disabled, .profile-delete-button:disabled { opacity: .3; }
+.profile-delete-button { color: var(--muted-2); }
+.profile-delete-button:hover:not(:disabled) { background: rgba(200,94,102,.12); color: var(--red); }
 .profile-list-item { display: flex; align-items: center; gap: 9px; width: 100%; padding: 9px 8px; border: 1px solid transparent; border-radius: 9px; background: transparent; text-align: left; color: var(--text); }
 .profile-list-item:hover { background: var(--surface-2); }
 .profile-list-item.selected { background: var(--teal-soft); border-color: rgba(21,155,155,.2); }
@@ -313,6 +320,9 @@ h1, h2, h3 { font-family: 'Manrope', 'DM Sans', sans-serif; }
 .step-number { width: 26px; height: 26px; display: grid; place-items: center; flex: 0 0 auto; background: var(--teal-soft); color: var(--teal-dark); font-size: 0.7143rem; border-radius: 8px; font-weight: 800; }
 .step-heading h2 { font-size: 1.0000rem; margin: 1px 0 4px; }
 .step-heading p { font-size: 0.7143rem; color: var(--muted); margin: 0; }
+.simulation-profile-picker { margin: 0 0 12px; max-width: 520px; }
+.simulation-profile-picker .input { width: 100%; }
+.field-help { color: var(--muted-2); font-size: .6429rem; line-height: 1.5; }
 .selected-profile-card { display: flex; align-items: center; gap: 11px; padding: 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
 .selected-profile-icon { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 9px; background: var(--teal-soft); color: var(--teal-dark); }
 .selected-profile-icon .icon { width: 17px; height: 17px; }
