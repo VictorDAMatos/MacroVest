@@ -24,7 +24,7 @@ public class MotorSimulacaoService {
         PerfilFinanceiro perfil = converterParaDominio(request.perfil());
         PoliticaConsumo politica = politicaFactory.obter(request.tipoPolitica());
 
-        double saldoAtual = perfil.getReservaTotal();
+        double saldoAtual = perfil.reservaTotal();
         double fatorInflacaoAcumulada = 1.0;
         int mesesCompletos = 0;
         int diasAdicionais = 0;
@@ -86,7 +86,7 @@ public class MotorSimulacaoService {
 
         return new SimulacaoResponseDTO(
                 null, // Será preenchido pelo vault-api ao salvar no banco
-                perfil.getId(),
+                perfil.id(),
                 politica.getNome(),
                 mesesCompletos,
                 diasAdicionais,

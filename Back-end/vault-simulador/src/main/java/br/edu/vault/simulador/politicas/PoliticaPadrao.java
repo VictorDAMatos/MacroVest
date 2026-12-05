@@ -11,8 +11,8 @@ public class PoliticaPadrao implements PoliticaConsumo {
 
     @Override
     public double calcularGastoBaseMensal(PerfilFinanceiro perfil, int mesAtual) {
-        double fixas = perfil.getDespesasFixas();
-        double variaveis = perfil.getDespesasVariaveis();
+        double fixas = perfil.despesasFixas();
+        double variaveis = perfil.despesasVariaveis();
         double dividas = perfil.calcularTotalDividasNoMes(mesAtual);
         return fixas + variaveis + dividas;
     }

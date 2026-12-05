@@ -11,8 +11,8 @@ public class PoliticaEconomica implements PoliticaConsumo {
 
     @Override
     public double calcularGastoBaseMensal(PerfilFinanceiro perfil, int mesAtual) {
-        double fixas = perfil.getDespesasFixas();
-        double variaveis = perfil.getDespesasVariaveis() * 0.50; // Corte de 50% nos gastos variáveis
+        double fixas = perfil.despesasFixas();
+        double variaveis = perfil.despesasVariaveis() * 0.50; // Corte de 50% nos gastos variáveis
         double dividas = perfil.calcularTotalDividasNoMes(mesAtual);
         return fixas + variaveis + dividas;
     }

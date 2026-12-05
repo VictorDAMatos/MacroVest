@@ -4,6 +4,7 @@ import br.edu.vault.api.dto.SimulacaoRequestDTO;
 import br.edu.vault.api.dto.SimulacaoResponseDTO;
 import br.edu.vault.api.servico.IdempotenciaService;
 import br.edu.vault.api.servico.OrquestradorSimulacaoService;
+import br.edu.vault.api.dto.ComparacaoPoliticasResponseDTO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -58,6 +59,15 @@ public class SimulacaoController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header("X-Idempotency-Hit", "false")
                 .body(resultado);
+    }
+
+    @PostMapping("/perfis/{id}/simulacoes/comparar")
+    public ResponseEntity<ComparacaoPoliticasResponseDTO> compararPoliticas(
+            @PathVariable("id") Long perfilId,
+            @RequestParam(value = "incluirEventos", defaultValue = "true") boolean incluirEventos
+    ) {
+        ComparacaoPoliticasResponseDTO comparacao = orquestradorService.compararPoliticas(perfilId, incluirEventos);
+        return ResponseEntity.ok(comparacao);
     }
 
     @GetMapping("/simulacoes/{id}")

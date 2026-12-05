@@ -1,27 +1,25 @@
 package br.edu.vault.simulador.dominio;
 
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-
+import lombok.Builder;
 import java.util.List;
 
-@Getter
-@AllArgsConstructor
-public class PerfilFinanceiro {
-    private final Long id;
-    private final String nome;
-    private final double rendaMensal;
-    private final double reservaTotal;
-    private final double despesasFixas;
-    private final double despesasVariaveis;
-    private final List<Divida> dividas;
-
+@Builder
+public record PerfilFinanceiro(
+        Long id,
+        String nome,
+        double rendaMensal,
+        double reservaTotal,
+        double despesasFixas,
+        double despesasVariaveis,
+        List<Divida> dividas
+) {
     public double calcularTotalDividasNoMes(int mesAtual) {
         if (dividas == null || dividas.isEmpty()) {
             return 0.0;
         }
         return dividas.stream()
-                .mapToDouble(d -> d.calcularParcelaNoMes(mesAtual))
+                .filter(d -> d.parcelasRestantes() >= mesAtual)
+                .mapToDouble(Divida::valorParcela)
                 .sum();
     }
 }

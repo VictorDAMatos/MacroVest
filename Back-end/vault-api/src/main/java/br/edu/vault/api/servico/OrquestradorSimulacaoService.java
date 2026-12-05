@@ -34,6 +34,75 @@ public class OrquestradorSimulacaoService {
     private final ClienteSimulador clienteSimulador;
     private final ObjectMapper objectMapper;
 
+    public ComparacaoPoliticasResponseDTO compararPoliticas(Long perfilId, boolean incluirEventos) {
+        long inicioTotalNs = System.nanoTime();
+
+        PerfilEntity perfilEntity = perfilRepository.findById(perfilId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "Perfil não encontrado: " + perfilId));
+        PerfilDTO perfilDTO = perfilService.converterParaDTO(perfilEntity);
+
+        java.util.concurrent.atomic.AtomicBoolean falhaNosDados = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+        CompletableFuture<InflacaoDTO> futureInflacao = CompletableFuture
+                .supplyAsync(fonteInflacaoHttp::obterDados)
+                .orTimeout(3500, TimeUnit.MILLISECONDS)
+                .exceptionally(ex -> {
+                    falhaNosDados.set(true);
+                    return new InflacaoDTO("FALLBACK_TIMEOUT_GLOBAL", 0.0040, List.of(), true);
+                });
+
+        CompletableFuture<List<EventoInesperadoDTO>> futureEventos = incluirEventos
+                ? CompletableFuture.supplyAsync(fonteEventosHttp::obterDados)
+                .orTimeout(3500, TimeUnit.MILLISECONDS)
+                .exceptionally(ex -> {
+                    falhaNosDados.set(true);
+                    return List.of();
+                })
+                : CompletableFuture.completedFuture(List.of());
+
+        CompletableFuture.allOf(futureInflacao, futureEventos).join();
+
+        InflacaoDTO inflacao = futureInflacao.join();
+        List<EventoInesperadoDTO> eventos = futureEventos.join();
+
+        if (inflacao.fallbackAplicado()) {
+            falhaNosDados.set(true);
+        }
+
+        CompletableFuture<SimulacaoResponseDTO> futurePadrao = CompletableFuture.supplyAsync(() ->
+                clienteSimulador.calcular(new CalculoRequestDTO(perfilDTO, "PADRAO", inflacao, eventos)));
+
+        CompletableFuture<SimulacaoResponseDTO> futureEconomica = CompletableFuture.supplyAsync(() ->
+                clienteSimulador.calcular(new CalculoRequestDTO(perfilDTO, "ECONOMICA", inflacao, eventos)));
+
+        CompletableFuture<SimulacaoResponseDTO> futureEmergencia = CompletableFuture.supplyAsync(() ->
+                clienteSimulador.calcular(new CalculoRequestDTO(perfilDTO, "EMERGENCIA", inflacao, eventos)));
+
+        CompletableFuture.allOf(futurePadrao, futureEconomica, futureEmergencia).join();
+
+        SimulacaoResponseDTO resPadrao = futurePadrao.join();
+        SimulacaoResponseDTO resEconomica = futureEconomica.join();
+        SimulacaoResponseDTO resEmergencia = futureEmergencia.join();
+
+        int diasPadrao = (resPadrao.mesesSobrevivencia() * 30) + resPadrao.diasAdicionais();
+        int diasEconomica = (resEconomica.mesesSobrevivencia() * 30) + resEconomica.diasAdicionais();
+        int diasEmergencia = (resEmergencia.mesesSobrevivencia() * 30) + resEmergencia.diasAdicionais();
+
+        long tempoTotalMs = (System.nanoTime() - inicioTotalNs) / 1_000_000L;
+
+        return new ComparacaoPoliticasResponseDTO(
+                perfilId,
+                falhaNosDados.get(),
+                tempoTotalMs,
+                eventos,
+                resPadrao,
+                resEconomica,
+                resEmergencia,
+                diasEconomica - diasPadrao,
+                diasEmergencia - diasPadrao
+        );
+    }
     public SimulacaoResponseDTO buscarPorId(Long simulacaoId) {
         SimulacaoEntity entity = simulacaoRepository.findById(simulacaoId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -196,6 +265,8 @@ public class OrquestradorSimulacaoService {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Erro ao serializar evolução mensal da simulação", e);
         }
+
+
 
     }
 }

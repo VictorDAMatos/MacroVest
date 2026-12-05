@@ -1,22 +1,32 @@
 [
   {
-    "mesOcorrencia": 2,
-    "descricao": "Consulta médica e exames laboratoriais",
-    "impactoFinanceiro": 850.00
+    "descricao": "Manutenção corretiva do veículo",
+    "valorMinimo": 600.00,
+    "valorMaximo": 2200.00,
+    "probabilidade": 0.75
   },
   {
-    "mesOcorrencia": 4,
-    "descricao": "Manutenção corretiva no veículo",
-    "impactoFinanceiro": 2300.00
+    "descricao": "Despesa médica ou odontológica emergencial",
+    "valorMinimo": 350.00,
+    "valorMaximo": 1800.00,
+    "probabilidade": 0.70
   },
   {
-    "mesOcorrencia": 7,
-    "descricao": "Reparo hidráulico residencial urgente",
-    "impactoFinanceiro": 1450.00
+    "descricao": "Reparo urgente em eletrodoméstico ou imóvel",
+    "valorMinimo": 400.00,
+    "valorMaximo": 1500.00,
+    "probabilidade": 0.65
   },
   {
-    "mesOcorrencia": 10,
-    "descricao": "Reajuste anual de seguro e taxas",
-    "impactoFinanceiro": 1100.00
+    "descricao": "Imposto ou taxa anual extraordinária",
+    "valorMinimo": 500.00,
+    "valorMaximo": 1600.00,
+    "probabilidade": 0.60
+  },
+  {
+    "descricao": "Viagem ou compromisso familiar imprevisto",
+    "valorMinimo": 700.00,
+    "valorMaximo": 2500.00,
+    "probabilidade": 0.55
   }
 ]
