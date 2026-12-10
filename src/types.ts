@@ -7,6 +7,8 @@ export interface IncomeItem {
   id: string;
   name: string;
   amount: number;
+  /** Renda fixa (ex.: salário). Ausente em dados antigos: nesse caso é tratada como fixa. */
+  fixed?: boolean;
 }
 
 export interface ExpenseItem {
@@ -57,6 +59,10 @@ export interface MonthlyResult {
   inflationImpact: number;
   unexpectedEvents: UnexpectedEvent[];
   endingBalance: number;
+  /** Renda considerada no mês (presente quando o simulador informa o fluxo de caixa). */
+  income?: number;
+  /** Parcelas de dívidas pagas no mês. */
+  debtPayments?: number;
 }
 
 export interface ProcessingMetadata {
@@ -67,9 +73,40 @@ export interface ProcessingMetadata {
   notes: string[];
 }
 
+export interface ScenarioInputs {
+  /** Renda mensal efetivamente considerada no cenário. */
+  incomeConsidered: number;
+  /** Renda cadastrada que o cenário desconsidera (ex.: salário no desemprego). */
+  incomeIgnored: number;
+  /** Despesas mensais iniciais após política e cenário (antes de inflação e eventos). */
+  expenses: number;
+  /** Parcelas mensais de dívidas no primeiro mês. */
+  debtPayments: number;
+  /** Reservas iniciais consideradas. */
+  reserves: number;
+}
+
+/**
+ * Cópia dos totais do perfil no momento em que a simulação foi solicitada.
+ * Opcional para manter compatibilidade com resultados salvos por versões anteriores.
+ */
+export interface ProfileSnapshot {
+  name: string;
+  income: number;
+  fixedIncome?: number;
+  /** Valores efetivamente usados pelo simulador demonstrativo no cenário escolhido. */
+  effective?: ScenarioInputs;
+  expenses: number;
+  essentialExpenses: number;
+  debtPayments: number;
+  reserves: number;
+  debts: number;
+}
+
 export interface SimulationResult {
   id: string;
   profileId: string;
+  profileSnapshot?: ProfileSnapshot;
   policy: Policy;
   scenarioLabel?: string;
   status: SimulationStatus;
@@ -78,6 +115,8 @@ export interface SimulationResult {
   initialBalance: number;
   finalBalance?: number;
   exhaustionDate?: string;
+  /** Verdadeiro quando as reservas não se esgotam no período projetado (modo Mock). */
+  sustained?: boolean;
   monthlyResults: MonthlyResult[];
   events: UnexpectedEvent[];
   inflationSummary?: string;
@@ -88,6 +127,33 @@ export interface SimulationResult {
 
 export interface SimulationRequest {
   policy: Policy;
+}
+
+export type ExpenseAlertLevel = 'warning' | 'critical';
+
+export interface ExpenseAlertReason {
+  code: 'deficit' | 'high-commitment' | 'no-reserve-coverage' | 'low-reserve-coverage';
+  title: string;
+  detail: string;
+}
+
+export interface ExpenseAlert {
+  level: ExpenseAlertLevel;
+  profileId: string;
+  profileName: string;
+  income: number;
+  /** Despesas fixas + variáveis + parcelas mensais de dívidas. */
+  monthlyOutflow: number;
+  nonEssentialExpenses: number;
+  reserves: number;
+  /** Percentual (0–100+) da renda comprometido; null quando não há renda informada. */
+  commitmentPct: number | null;
+  /** Meses de despesas cobertos pelas reservas; null quando não há despesas. */
+  coverageMonths: number | null;
+  reasons: ExpenseAlertReason[];
+  topCategories: { category: string; amount: number }[];
+  /** Muda sempre que os valores relevantes mudam; usada para não repetir o mesmo aviso. */
+  signature: string;
 }
 
 export interface AccessibilitySettings {

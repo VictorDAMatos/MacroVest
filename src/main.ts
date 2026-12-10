@@ -1,10 +1,11 @@
-import type { AccessibilitySettings, AppState, ExpenseItem, FinancialProfile, Policy, Preferences, SimulationResult } from './types.js';
-import { createEmptyProfile, createMockSimulation, makeItemId, mockScenarios, profileTotals, type MockScenario } from './data/mock-data.js';
+import type { AccessibilitySettings, AppState, ExpenseAlert, ExpenseItem, FinancialProfile, Policy, Preferences, SimulationResult } from './types.js';
+import { buildProfileSnapshot, createEmptyProfile, createMockSimulation, makeItemId, mockScenarios, previewScenarioInputs, profileTotals, scenarioName, type MockScenario } from './data/mock-data.js';
 import { ApiProfileService, ApiSimulationService, USE_MOCKS, API_BASE_URL } from './services/api.js';
 import { ApiError } from './services/errors.js';
 import { clearAuthSession, readAuthSession, registerLocalAccount, signInLocalAccount, type AuthUser } from './services/auth.js';
 import { dateTime, escapeHtml, money, number, parseMoneyInput, shortName } from './utils/format.js';
-import { hasInitializedProfiles, markProfilesInitialized, readActiveProfileId, readDraft, readLastSimulation, readPreferences, readProfiles, setStorageScope, writeActiveProfileId, writeDraft, writeLastSimulation, writePreferences, writeProfiles } from './utils/storage.js';
+import { assessExpenses } from './utils/expense-alerts.js';
+import { clearExpenseAlertAck, hasInitializedProfiles, markProfilesInitialized, readActiveProfileId, readExpenseAlertAck, writeExpenseAlertAck, readDraft, readLastSimulation, readPreferences, readProfiles, setStorageScope, writeActiveProfileId, writeDraft, writeLastSimulation, writePreferences, writeProfiles } from './utils/storage.js';
 
 const root = document.querySelector<HTMLDivElement>('#app');
 if (!root) throw new Error('Elemento principal da aplicação não encontrado.');
@@ -57,7 +58,7 @@ if (authUser && USE_MOCKS) writeActiveProfileId(state.activeProfileId);
 
 let draft: FinancialProfile = readDraft() ?? structuredClone(state.profiles.find((profile) => profile.id === state.activeProfileId) ?? createEmptyProfile());
 let selectedPolicy: Policy = 'standard';
-let selectedScenario: MockScenario = 'base';
+let selectedScenario: MockScenario = 'unemployment';
 let running = false;
 let runningPhase: 'sending' | 'submitted' | 'processing' = 'sending';
 let mobileNavOpen = false;
@@ -174,8 +175,11 @@ function shell(content: string): string {
     </div>`;
 }
 
-function metricCard(title: string, value: string, note: string, iconName: string, accent: string): string {
-  return `<article class="metric-card"><div class="metric-top"><span>${title}</span><span class="metric-icon ${accent}">${icon(iconName)}</span></div><div class="metric-value">${value}</div><div class="metric-note">${note}</div></article>`;
+const countNumber = (value: number): string => `<b data-countup="${value}" data-countup-format="int">${value}</b>`;
+
+function metricCard(title: string, value: string, note: string, iconName: string, accent: string, rawAmount?: number): string {
+  const shownValue = rawAmount === undefined ? value : `<span data-countup="${rawAmount}" data-countup-format="money">${value}</span>`;
+  return `<article class="metric-card"><div class="metric-top"><span>${title}</span><span class="metric-icon ${accent}">${icon(iconName)}</span></div><div class="metric-value">${shownValue}</div><div class="metric-note">${note}</div></article>`;
 }
 
 function emptyPanel(title: string, copy: string, actionText: string, page: string): string {
@@ -196,15 +200,19 @@ function lineChart(result: SimulationResult): string {
   }));
   const line = points.map((point, index) => `${index ? 'L' : 'M'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`).join(' ');
   const area = `${line} L ${points.at(-1)?.x ?? left} ${top + chartHeight} L ${left} ${top + chartHeight} Z`;
+  const axisLabel = (value: number): string => value >= 10000 ? `${number(value / 1000, 0)}k` : value >= 1000 ? `${number(value / 1000, 1)}k` : number(value, 0);
   const grid = [0, 1, 2, 3].map((index) => {
     const y = top + index * chartHeight / 3;
     const value = max * (1 - index / 3);
-    return `<g class="chart-grid"><line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/><text x="${left - 10}" y="${y + 4}" text-anchor="end">${number(value / 1000, 0)}k</text></g>`;
+    return `<g class="chart-grid"><line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/><text x="${left - 10}" y="${y + 4}" text-anchor="end">${axisLabel(value)}</text></g>`;
   }).join('');
-  const ticks = points.map((point, index) => index === 0 || index === points.length - 1 || index % 2 === 0
+  const tickStep = Math.max(2, Math.ceil(points.length / 12));
+  const ticks = points.map((point, index) => index === 0 || index === points.length - 1 || index % tickStep === 0
     ? `<text class="chart-x-label" x="${point.x}" y="${height - 12}" text-anchor="middle">${index === 0 ? 'Início' : `M${index}`}</text>` : '').join('');
-  const dots = points.map((point, index) => `<circle class="chart-point" cx="${point.x}" cy="${point.y}" r="4"><title>${index === 0 ? 'Saldo inicial' : `Mês ${index}`}: ${money(point.value)}</title></circle>`).join('');
-  return `<div class="chart-wrap"><svg class="line-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Evolução do saldo das reservas. Saldo inicial ${money(result.initialBalance)} e ${rows.length} períodos apresentados."><defs><linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="var(--teal)" stop-opacity=".24"/><stop offset="100%" stop-color="var(--teal)" stop-opacity="0"/></linearGradient></defs>${grid}<path d="${area}" fill="url(#chart-fill)"/><path d="${line}" class="chart-line"/>${dots}${ticks}</svg><div class="chart-legend"><span><i class="legend-line"></i> Saldo projetado</span><span class="chart-source">${result.dataSource === 'mock' ? 'Série demonstrativa' : 'Dados retornados pela API'}</span></div></div><div class="visually-hidden"><table><caption>Valores de evolução do saldo</caption><thead><tr><th>Período</th><th>Saldo final</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${row.label}</td><td>${money(row.endingBalance)}</td></tr>`).join('')}</tbody></table></div>`;
+  const dotStep = Math.max(1, Math.ceil(points.length / 24));
+  let dotOrder = 0;
+  const dots = points.map((point, index) => index % dotStep !== 0 && index !== points.length - 1 ? '' : `<circle class="chart-point" style="--i:${dotOrder++}" cx="${point.x}" cy="${point.y}" r="4"><title>${index === 0 ? 'Saldo inicial' : `Mês ${index}`}: ${money(point.value)}</title></circle>`).join('');
+  return `<div class="chart-wrap"><svg class="line-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Evolução do saldo das reservas. Saldo inicial ${money(result.initialBalance)} e ${rows.length} períodos apresentados."><defs><linearGradient id="chart-fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="var(--teal)" stop-opacity=".24"/><stop offset="100%" stop-color="var(--teal)" stop-opacity="0"/></linearGradient></defs>${grid}<path d="${area}" fill="url(#chart-fill)" class="chart-area"/><path d="${line}" class="chart-line" pathLength="1"/>${dots}${ticks}</svg><div class="chart-legend"><span><i class="legend-line"></i> Saldo projetado</span><span class="chart-source">${result.dataSource === 'mock' ? 'Série demonstrativa' : 'Dados retornados pela API'}</span></div></div><div class="visually-hidden"><table><caption>Valores de evolução do saldo</caption><thead><tr><th>Período</th><th>Saldo final</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${row.label}</td><td>${money(row.endingBalance)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function expenseComposition(profile: FinancialProfile): string {
@@ -227,18 +235,20 @@ function dashboardPage(): string {
   const result = selectedResult();
   const hasResult = result && result.profileId === profile.id;
   const profileSetupError = validateProfile(profile);
+  const expenseAlert = profileSetupError ? null : assessExpenses(profile);
   return `
     <section class="welcome-strip"><div><div class="eyebrow">PERFIL ATIVO</div><h2>${escapeHtml(profile.name)}</h2><p>${escapeHtml(profile.description || 'Cenário financeiro selecionado para análise.')}</p></div><button class="button button-quiet" data-action="navigate" data-page="profile">Ver perfil ${icon('arrow')}</button></section>
     ${profileSetupError ? `<div class="notice notice-info account-profile-note">${icon('info')}<div><strong>Seu perfil foi criado com os dados da conta</strong><span>Agora complete as informações financeiras para habilitar simulações. O Vault não preenche renda, despesas ou reservas por conta própria.</span><button class="text-button" data-action="navigate" data-page="profile">Completar perfil financeiro ${icon('arrow')}</button></div></div>` : ''}
+    ${expenseAlert ? `<div class="notice ${expenseAlert.level === 'critical' ? 'notice-danger' : 'notice-warning'}">${icon('alert')}<div><strong>${expenseAlert.level === 'critical' ? 'Alerta crítico' : 'Atenção'}: despesas elevadas neste perfil</strong><span>${expenseAlert.reasons.map((reason) => escapeHtml(reason.title)).join(' · ')}.</span><button class="text-button" data-action="show-expense-alert">Ver detalhes ${icon('arrow')}</button></div></div>` : ''}
     <section class="metrics-grid">
-      ${metricCard('Renda mensal', money(totals.income), 'Fontes de renda cadastradas', 'wallet', 'teal')}
-      ${metricCard('Despesas mensais', money(totals.expenses), `${profile.fixedExpenses.length + profile.variableExpenses.length} itens registrados`, 'activity', 'amber')}
-      ${metricCard('Reservas financeiras', money(totals.reserves), `${profile.reserves.length} fonte(s) de reserva`, 'shield', 'green')}
-      ${metricCard('Dívidas', money(totals.debts), `Compromissos mensais: ${money(totals.debtPayments)}`, 'file', 'rose')}
+      ${metricCard('Renda mensal', money(totals.income), 'Fontes de renda cadastradas', 'wallet', 'teal', totals.income)}
+      ${metricCard('Despesas mensais', money(totals.expenses), `${profile.fixedExpenses.length + profile.variableExpenses.length} itens registrados`, 'activity', 'amber', totals.expenses)}
+      ${metricCard('Reservas financeiras', money(totals.reserves), `${profile.reserves.length} fonte(s) de reserva`, 'shield', 'green', totals.reserves)}
+      ${metricCard('Dívidas', money(totals.debts), `Compromissos mensais: ${money(totals.debtPayments)}`, 'file', 'rose', totals.debts)}
     </section>
     <section class="dashboard-grid">
       <article class="surface chart-panel"><div class="panel-heading"><div><span class="eyebrow">PROJEÇÃO FINANCEIRA</span><h3>Evolução das reservas</h3><p>${hasResult ? `Resultado de ${policyLabel(result.policy).toLowerCase()}` : 'Acompanhe a trajetória do saldo após executar uma simulação.'}</p></div>${hasResult ? `<span class="status-pill ${result.status}">${statusLabel(result.status)}</span>` : ''}</div>${hasResult ? lineChart(result) : emptyPanel('Sua próxima decisão começa com uma simulação', 'Execute um cenário para visualizar como as reservas podem evoluir ao longo dos meses.', 'Configurar simulação', 'simulation')}</article>
-      <article class="surface survival-panel"><div class="panel-heading"><div><span class="eyebrow">TEMPO DE SOBREVIVÊNCIA</span><h3>Fôlego financeiro</h3></div>${icon('clock', 'panel-heading-icon')}</div>${hasResult ? `<div class="survival-number">${result.survivalMonths}<small>meses</small></div><div class="survival-days">e ${result.survivalDays} dias estimados</div><div class="survival-rule"></div><div class="survival-meta"><span>Política utilizada</span><strong>${policyLabel(result.policy)}</strong></div><div class="survival-meta"><span>Saldo inicial</span><strong>${money(result.initialBalance)}</strong></div><button class="button button-secondary button-full" data-action="navigate" data-page="result">Ver análise completa ${icon('arrow')}</button>` : `<div class="survival-placeholder"><div class="placeholder-ring">${icon('clock')}</div><strong>O resultado aparecerá aqui</strong><p>O tempo de sobrevivência será calculado pelo motor de simulação.</p><button class="button button-primary button-full" data-action="navigate" data-page="simulation">Iniciar simulação ${icon('arrow')}</button></div>`}</article>
+      <article class="surface survival-panel"><div class="panel-heading"><div><span class="eyebrow">TEMPO DE SOBREVIVÊNCIA</span><h3>Fôlego financeiro</h3></div>${icon('clock', 'panel-heading-icon')}</div>${hasResult ? `<div class="survival-number"><span data-countup="${result.survivalMonths}" data-countup-format="int">${result.survivalMonths}</span>${result.sustained ? '+' : ''}<small>meses</small></div><div class="survival-days">${result.sustained ? 'sem esgotamento das reservas no período projetado' : `e ${result.survivalDays} dias estimados`}</div><div class="survival-rule"></div><div class="survival-meta"><span>Política utilizada</span><strong>${policyLabel(result.policy)}</strong></div><div class="survival-meta"><span>Saldo inicial</span><strong>${money(result.initialBalance)}</strong></div><button class="button button-secondary button-full" data-action="navigate" data-page="result">Ver análise completa ${icon('arrow')}</button>` : `<div class="survival-placeholder"><div class="placeholder-ring">${icon('clock')}</div><strong>O resultado aparecerá aqui</strong><p>O tempo de sobrevivência será calculado pelo motor de simulação.</p><button class="button button-primary button-full" data-action="navigate" data-page="simulation">Iniciar simulação ${icon('arrow')}</button></div>`}</article>
     </section>
     <section class="bottom-grid"><article class="surface breakdown-panel"><div class="panel-heading"><div><span class="eyebrow">ORGANIZAÇÃO DOS GASTOS</span><h3>Composição das despesas</h3></div><button class="text-button" data-action="navigate" data-page="profile">Ver perfil ${icon('arrow')}</button></div>${expenseComposition(profile)}</article><article class="surface profile-health"><div class="panel-heading"><div><span class="eyebrow">RESUMO DO PERFIL</span><h3>Visão rápida</h3></div><span class="health-indicator ${profileSetupError ? 'health-pending' : ''}">${icon(profileSetupError ? 'alert' : 'check')} ${profileSetupError ? 'Em configuração' : 'Estruturado'}</span></div><div class="health-row"><span>Despesas / renda</span><strong>${totals.income ? number((totals.expenses + totals.debtPayments) / totals.income * 100, 1) : '0,0'}%</strong></div><div class="health-row"><span>Relação reservas / despesas</span><strong>${totals.expenses ? number(totals.reserves / totals.expenses, 1) : '0,0'} meses</strong></div><div class="health-row"><span>Última simulação</span><strong>${hasResult ? dateTime(result.completedAt) : 'Ainda não realizada'}</strong></div><p class="fine-print">Indicadores descritivos baseados nos dados cadastrados; não representam avaliação de crédito ou recomendação financeira.</p></article></section>
     ${USE_MOCKS ? '<div class="notice notice-demo"> <span class="demo-tag">DEMO</span><div><strong>Você está visualizando dados fictícios</strong><span>Os valores e resultados desta sessão servem apenas para demonstrar a interface.</span></div></div>' : ''}`;
@@ -263,13 +273,14 @@ function statusLabel(status: SimulationResult['status']): string {
 function listEditor(kind: 'income' | 'fixedExpenses' | 'variableExpenses' | 'reserves' | 'debts'): string {
   const rows = draft[kind] as (FinancialProfile['income'][number] | ExpenseItem | FinancialProfile['reserves'][number] | FinancialProfile['debts'][number])[];
   const title = ({ income: 'Fontes de renda', fixedExpenses: 'Despesas fixas', variableExpenses: 'Despesas variáveis', reserves: 'Reservas financeiras', debts: 'Dívidas' })[kind];
-  const descriptions = ({ income: 'Informe as entradas mensais que fazem parte deste perfil.', fixedExpenses: 'Compromissos recorrentes que tendem a se repetir todos os meses.', variableExpenses: 'Gastos estimados que podem variar de um mês para outro.', reserves: 'Valores disponíveis que podem compor o fôlego financeiro.', debts: 'Compromissos financeiros que devem ser considerados na simulação.' })[kind];
+  const descriptions = ({ income: 'Informe as entradas mensais deste perfil. Marque “Renda fixa” para salários e rendas que seriam perdidas em caso de desemprego.', fixedExpenses: 'Compromissos recorrentes que tendem a se repetir todos os meses.', variableExpenses: 'Gastos estimados que podem variar de um mês para outro.', reserves: 'Valores disponíveis que podem compor o fôlego financeiro.', debts: 'Compromissos financeiros que devem ser considerados na simulação.' })[kind];
   const rowsHtml = rows.map((raw) => {
     const item = raw as unknown as Record<string, unknown>;
     const id = escapeHtml(item.id);
     return `<div class="item-row" data-item-id="${id}">
       <label class="field"><span class="visually-hidden">Nome</span><input class="input" data-list-name value="${escapeHtml(item.name)}" placeholder="Nome do item" required /></label>
       <label class="field amount-field"><span class="visually-hidden">Valor em reais</span><div class="money-input"><span>R$</span><input class="input" data-list-amount type="number" min="0" step="0.01" value="${Number(item.amount ?? item.balance ?? 0)}" required /></div></label>
+      ${kind === 'income' ? `<label class="essential-check"><input type="checkbox" data-list-fixed ${item.fixed !== false ? 'checked' : ''}/><span>Renda fixa</span></label>` : ''}
       ${kind === 'fixedExpenses' || kind === 'variableExpenses' ? `<label class="field category-field"><span class="visually-hidden">Categoria</span><select class="input" data-list-category><option ${item.category === 'Moradia' ? 'selected' : ''}>Moradia</option><option ${item.category === 'Contas' ? 'selected' : ''}>Contas</option><option ${item.category === 'Alimentação' ? 'selected' : ''}>Alimentação</option><option ${item.category === 'Transporte' ? 'selected' : ''}>Transporte</option><option ${item.category === 'Saúde' ? 'selected' : ''}>Saúde</option><option ${item.category === 'Lazer' ? 'selected' : ''}>Lazer</option><option ${item.category === 'Pessoal' ? 'selected' : ''}>Pessoal</option><option ${item.category === 'Outros' ? 'selected' : ''}>Outros</option></select></label><label class="essential-check"><input type="checkbox" data-list-essential ${item.essential ? 'checked' : ''}/><span>Essencial</span></label>` : ''}
       ${kind === 'debts' ? `<label class="field payment-field"><span class="visually-hidden">Parcela mensal em reais</span><div class="money-input"><span>Parc.</span><input class="input" data-list-payment type="number" min="0" step="0.01" value="${Number(item.monthlyPayment ?? 0)}" /></div></label>` : ''}
       <button type="button" class="icon-button remove-row" data-action="remove-row" data-list="${kind}" data-id="${id}" aria-label="Remover ${escapeHtml(item.name)}">${icon('close')}</button>
@@ -295,6 +306,26 @@ function profilePage(): string {
   <div class="notice notice-info">${icon('shield')}<div><strong>Sobre a edição de perfis</strong><span>${USE_MOCKS ? 'No modo demonstrativo, salvar alterações atualiza o perfil local existente. Novos cenários são adicionados separadamente.' : 'O contrato atual documenta apenas POST /perfis e GET /perfis/{id}. Na API, alterações ficam como rascunho local; o envio cadastra um novo perfil, pois ainda não existe uma operação de atualização documentada.'}</span></div></div>`;
 }
 
+/** Mostra (modo Mock) o que o cenário e a política selecionados vão considerar. */
+function scenarioPreviewMarkup(): string {
+  const profile = activeProfile();
+  if (!USE_MOCKS || !profile) return '';
+  const { inputs, effects, policyNote } = previewScenarioInputs(profile, selectedPolicy, selectedScenario);
+  return `<span class="eyebrow">CENÁRIO SELECIONADO</span><h3>${escapeHtml(scenarioName(selectedScenario))}</h3>
+    <div class="summary-line"><span>Renda considerada</span><strong>${money(inputs.incomeConsidered)}</strong></div>
+    ${inputs.incomeIgnored > 0 ? `<div class="summary-line"><span>Renda desconsiderada</span><strong>${money(inputs.incomeIgnored)}</strong></div>` : ''}
+    <div class="summary-line"><span>Despesas mensais</span><strong>${money(inputs.expenses)}</strong></div>
+    <div class="summary-line"><span>Parcelas de dívidas</span><strong>${money(inputs.debtPayments)}</strong></div>
+    <div class="summary-line"><span>Reservas iniciais</span><strong>${money(inputs.reserves)}</strong></div>
+    <ul class="effects-list">${effects.map((effect) => `<li>${escapeHtml(effect)}</li>`).join('')}<li>${escapeHtml(policyNote)}</li></ul>
+    <div class="summary-footnote">${icon('info')}<span>Valores do primeiro mês, antes de inflação e eventos. Regras demonstrativas, não do backend.</span></div>`;
+}
+
+function refreshScenarioPreview(): void {
+  const container = document.querySelector<HTMLElement>('#scenario-preview');
+  if (container) container.innerHTML = scenarioPreviewMarkup();
+}
+
 function simulationPage(): string {
   const profile = activeProfile();
   const totals = profile ? profileTotals(profile) : null;
@@ -310,8 +341,8 @@ function simulationPage(): string {
       ${USE_MOCKS ? `<article class="surface simulation-config"><div class="step-heading"><span class="step-number">03</span><div><h2>Explore um cenário demonstrativo</h2><p>Alterne entre dados fictícios para visualizar diferentes respostas da interface.</p></div></div><div class="scenario-grid">${mockScenarios.map((scenario) => `<label class="scenario-option"><input type="radio" name="scenario" value="${scenario.value}" ${scenario.value === selectedScenario ? 'checked' : ''}/><span><strong>${scenario.label}</strong><small>${scenario.description}</small></span></label>`).join('')}</div></article>` : ''}
       <div class="simulation-actions"><p>${icon('shield')} A simulação usa apenas os dados do perfil selecionado.</p><button class="button button-primary button-large" data-action="run-simulation" ${!profile || Boolean(profileSetupError) || running ? 'disabled' : ''}>${running ? '<span class="spinner"></span> ' + (runningPhase === 'sending' ? 'Enviando solicitação...' : runningPhase === 'submitted' ? 'Solicitação recebida...' : 'Aguardando resultado...') : `${icon('activity')} Iniciar simulação ${icon('arrow')}`}</button></div>
     </div>
-    <aside class="simulation-aside"><article class="surface simulation-summary"><span class="eyebrow">RESUMO DA EXECUÇÃO</span><h3>O que será considerado</h3>${profile ? `<div class="summary-line"><span>Renda mensal</span><strong>${money(totals!.income)}</strong></div><div class="summary-line"><span>Despesas mensais</span><strong>${money(totals!.expenses)}</strong></div><div class="summary-line"><span>Reservas</span><strong>${money(totals!.reserves)}</strong></div><div class="summary-line"><span>Dívidas</span><strong>${money(totals!.debts)}</strong></div><div class="summary-total"><span>Saldo reservado considerado</span><strong>${money(totals!.reserves)}</strong></div>` : '<p class="muted-copy">Selecione um perfil para montar o resumo.</p>'}<div class="summary-footnote">${icon('info')}<span>As regras de cálculo e os efeitos quantitativos de cada política são definidos pelo backend.</span></div></article><article class="surface info-card"><div class="info-card-icon">${icon('clock')}</div><div><strong>Processamento assíncrono</strong><p>A tela acompanhará o estado informado pela API. Sem percentual real, o progresso será indeterminado.</p></div></article></aside>
-  </section>${running ? `<div class="processing-overlay" role="status" aria-live="assertive"><div class="processing-card"><span class="processing-orbit"></span><div class="eyebrow">VAULT ENGINE · ${runningPhase === 'sending' ? 'ENVIO' : runningPhase === 'submitted' ? 'SOLICITAÇÃO RECEBIDA' : 'PROCESSAMENTO'}</div><h2>${runningPhase === 'sending' ? 'Enviando sua solicitação' : runningPhase === 'submitted' ? 'Simulação enviada' : 'Simulação em processamento'}</h2><p>${runningPhase === 'sending' ? 'O Vault está encaminhando os dados do perfil selecionado.' : 'A solicitação foi recebida. Estamos consultando o estado da execução, sem estimar um percentual de conclusão.'}</p><div class="indeterminate-track"><span></span></div><small>Não feche esta página enquanto o acompanhamento estiver em andamento.</small></div></div>` : ''}`;
+    <aside class="simulation-aside"><article class="surface simulation-summary"><span class="eyebrow">RESUMO DA EXECUÇÃO</span><h3>O que será considerado</h3>${profile ? `<div class="summary-line"><span>Renda mensal</span><strong>${money(totals!.income)}</strong></div><div class="summary-line"><span>Despesas mensais</span><strong>${money(totals!.expenses)}</strong></div><div class="summary-line"><span>Reservas</span><strong>${money(totals!.reserves)}</strong></div><div class="summary-line"><span>Dívidas</span><strong>${money(totals!.debts)}</strong></div><div class="summary-total"><span>Saldo reservado considerado</span><strong>${money(totals!.reserves)}</strong></div>` : '<p class="muted-copy">Selecione um perfil para montar o resumo.</p>'}<div class="summary-footnote">${icon('info')}<span>As regras de cálculo e os efeitos quantitativos de cada política são definidos pelo backend.</span></div></article>${USE_MOCKS && profile ? `<article class="surface simulation-summary" id="scenario-preview" aria-live="polite">${scenarioPreviewMarkup()}</article>` : ''}<article class="surface info-card"><div class="info-card-icon">${icon('clock')}</div><div><strong>Processamento assíncrono</strong><p>A tela acompanhará o estado informado pela API. Sem percentual real, o progresso será indeterminado.</p></div></article></aside>
+  </section>${running ? `<div class="processing-overlay${runningPhase === 'sending' ? ' is-entering' : ''}" role="status" aria-live="assertive"><div class="processing-card"><span class="processing-orbit"></span><div class="eyebrow">VAULT ENGINE · ${runningPhase === 'sending' ? 'ENVIO' : runningPhase === 'submitted' ? 'SOLICITAÇÃO RECEBIDA' : 'PROCESSAMENTO'}</div><h2>${runningPhase === 'sending' ? 'Enviando sua solicitação' : runningPhase === 'submitted' ? 'Simulação enviada' : 'Simulação em processamento'}</h2><p>${runningPhase === 'sending' ? 'O Vault está encaminhando os dados do perfil selecionado.' : 'A solicitação foi recebida. Estamos consultando o estado da execução, sem estimar um percentual de conclusão.'}</p><ol class="process-steps" aria-label="Etapas do processamento">${[['Envio', 'sending'], ['Recebida', 'submitted'], ['Processando', 'processing']].map(([label], index) => { const current = ['sending', 'submitted', 'processing'].indexOf(runningPhase); const stepState = index < current ? 'done' : index === current ? 'active' : 'pending'; return `<li class="${stepState}"${stepState === 'active' ? ' aria-current="step"' : ''}>${label}<span class="visually-hidden"> (${stepState === 'done' ? 'concluída' : stepState === 'active' ? 'em andamento' : 'pendente'})</span></li>`; }).join('')}</ol><div class="indeterminate-track"><span></span></div><small>Não feche esta página enquanto o acompanhamento estiver em andamento.</small></div></div>` : ''}`;
 }
 
 function resultPage(): string {
@@ -321,14 +352,19 @@ function resultPage(): string {
   const profile = state.profiles.find((item) => item.id === result.profileId);
   const statusClass = result.status === 'completed' ? 'success' : result.status === 'degraded' ? 'warning' : 'danger';
   const months = result.monthlyResults;
+  const hasCashflow = months.some((month) => month.income !== undefined);
+  const snapshot = result.profileSnapshot;
+  const currentSnapshot = profile ? buildProfileSnapshot(profile) : null;
+  const profileChangedSince = Boolean(snapshot && currentSnapshot && (['income', 'expenses', 'essentialExpenses', 'debtPayments', 'reserves', 'debts'] as const).some((key) => Math.abs(snapshot[key] - currentSnapshot[key]) > 0.005));
   return `<section class="result-summary-grid">
-    <article class="surface result-hero"><div class="result-hero-top"><span class="eyebrow">TEMPO ESTIMADO DE SOBREVIVÊNCIA</span><span class="status-pill ${result.status}">${statusLabel(result.status)}</span></div>${failed ? `<div class="result-error-state">${icon('alert')}<div><strong>${result.status === 'timeout' ? 'O tempo limite de acompanhamento foi atingido' : 'A simulação não foi concluída'}</strong><p>${result.processing.notes.map(escapeHtml).join(' ') || 'A API não forneceu um resultado final.'}</p></div></div>` : `<div class="result-duration">${result.survivalMonths}<span>meses</span><i>+</i>${result.survivalDays}<span>dias</span></div><p class="result-context">Tempo estimado considerando a política <strong>${policyLabel(result.policy)}</strong>${profile ? ` no perfil <strong>${escapeHtml(profile.name)}</strong>` : ''}.</p>`}<div class="result-hero-bottom"><div><span>Saldo inicial</span><strong>${money(result.initialBalance)}</strong></div><div><span>Saldo final</span><strong>${result.finalBalance === undefined ? 'Não informado' : money(result.finalBalance)}</strong></div><div><span>Execução</span><strong>${result.processing.durationMs === undefined || !Number.isFinite(result.processing.durationMs) ? 'Não informado' : `${number(result.processing.durationMs)} ms`}</strong></div></div></article>
+    <article class="surface result-hero"><div class="result-hero-top"><span class="eyebrow">TEMPO ESTIMADO DE SOBREVIVÊNCIA</span><span class="status-pill ${result.status}">${statusLabel(result.status)}</span></div>${failed ? `<div class="result-error-state">${icon('alert')}<div><strong>${result.status === 'timeout' ? 'O tempo limite de acompanhamento foi atingido' : 'A simulação não foi concluída'}</strong><p>${result.processing.notes.map(escapeHtml).join(' ') || 'A API não forneceu um resultado final.'}</p></div></div>` : `<div class="result-duration">${result.sustained ? `${countNumber(result.survivalMonths)}<i>+</i><span>meses</span>` : `${countNumber(result.survivalMonths)}<span>meses</span><i>+</i>${countNumber(result.survivalDays)}<span>dias</span>`}</div><p class="result-context">Tempo estimado considerando a política <strong>${policyLabel(result.policy)}</strong>${profile ? ` no perfil <strong>${escapeHtml(profile.name)}</strong>` : ''}.${result.finalBalance !== undefined && result.finalBalance > 0 ? ' As reservas ainda não se esgotaram ao final do período projetado.' : ''}</p>`}<div class="result-hero-bottom"><div><span>Saldo inicial</span><strong>${money(result.initialBalance)}</strong></div><div><span>Saldo final</span><strong>${result.finalBalance === undefined ? 'Não informado' : money(result.finalBalance)}</strong></div><div><span>Execução</span><strong>${result.processing.durationMs === undefined || !Number.isFinite(result.processing.durationMs) ? 'Não informado' : `${number(result.processing.durationMs)} ms`}</strong></div></div></article>
     <article class="surface result-side-card"><span class="eyebrow">POLÍTICA APLICADA</span><div class="result-side-icon">${icon('shield')}</div><h3>${policyLabel(result.policy)}</h3><p>${policyDescription(result.policy)}</p><div class="result-side-divider"></div>${result.scenarioLabel ? `<div class="result-side-meta"><span>Cenário</span><strong>${escapeHtml(result.scenarioLabel)}</strong></div>` : ''}<div class="result-side-meta"><span>Data da consulta</span><strong>${dateTime(result.completedAt)}</strong></div><div class="result-side-meta"><span>Identificador</span><strong class="id-value">${escapeHtml(result.id)}</strong></div><span class="source-label ${result.dataSource}">${result.dataSource === 'mock' ? 'Resultado demonstrativo' : 'Resultado da API'}</span></article>
   </section>
   ${result.status === 'degraded' || result.processing.degraded || result.processing.defaultValuesUsed.length ? `<div class="notice notice-warning">${icon('alert')}<div><strong>Resultado com dados degradados</strong><span>${result.processing.defaultValuesUsed.length ? `Valores padrão utilizados: ${result.processing.defaultValuesUsed.map(escapeHtml).join(', ')}. ` : ''}${escapeHtml(result.inflationSummary || 'Parte dos dados não estava disponível durante o processamento.')}</span></div></div>` : ''}
   <section class="surface result-chart-panel"><div class="panel-heading"><div><span class="eyebrow">TRAJETÓRIA DAS RESERVAS</span><h3>Evolução do saldo mês a mês</h3><p>Valores apresentados conforme a resposta recebida do simulador.</p></div><span class="chart-unit">BRL · R$</span></div>${months.length ? lineChart(result) : emptyPanel('O backend não retornou a série mensal', 'O resultado pode existir sem o detalhamento dos períodos. Consulte o contrato de resposta da simulação.', 'Voltar ao dashboard', 'dashboard')}</section>
-  <section class="result-detail-grid"><article class="surface monthly-panel"><div class="panel-heading"><div><span class="eyebrow">DETALHAMENTO</span><h3>Resumo por período</h3><p>Consulte a composição de cada mês retornado.</p></div></div>${months.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Período</th><th>Saldo inicial</th><th>Despesas</th><th>Inflação</th><th>Eventos</th><th>Saldo final</th></tr></thead><tbody>${months.map((month) => `<tr><td><strong>${escapeHtml(month.label)}</strong></td><td>${money(month.startingBalance)}</td><td>${money(month.projectedExpenses)}</td><td>${money(month.inflationImpact)}</td><td>${month.unexpectedEvents.length ? month.unexpectedEvents.map((event) => money(event.impact)).join('<br>') : '—'}</td><td><strong class="${month.endingBalance <= 0 ? 'text-danger' : ''}">${money(month.endingBalance)}</strong></td></tr>`).join('')}</tbody></table></div>` : '<div class="table-empty">Não foram disponibilizados períodos detalhados para esta execução.</div>'}</article>
+  <section class="result-detail-grid"><article class="surface monthly-panel"><div class="panel-heading"><div><span class="eyebrow">DETALHAMENTO</span><h3>Resumo por período</h3><p>Consulte a composição de cada mês retornado.</p></div></div>${months.length ? `<div class="table-scroll"><table class="data-table"><thead><tr><th>Período</th><th>Saldo inicial</th>${hasCashflow ? '<th>Renda</th>' : ''}<th>Despesas</th>${hasCashflow ? '<th>Dívidas</th>' : ''}<th>Inflação</th><th>Eventos</th><th>Saldo final</th></tr></thead><tbody>${months.map((month) => `<tr><td><strong>${escapeHtml(month.label)}</strong></td><td>${money(month.startingBalance)}</td>${hasCashflow ? `<td>${money(month.income ?? 0)}</td>` : ''}<td>${money(month.projectedExpenses)}</td>${hasCashflow ? `<td>${money(month.debtPayments ?? 0)}</td>` : ''}<td>${money(month.inflationImpact)}</td><td>${month.unexpectedEvents.length ? month.unexpectedEvents.map((event) => money(event.impact)).join('<br>') : '—'}</td><td><strong class="${month.endingBalance <= 0 ? 'text-danger' : ''}">${money(month.endingBalance)}</strong></td></tr>`).join('')}</tbody></table></div>` : '<div class="table-empty">Não foram disponibilizados períodos detalhados para esta execução.</div>'}</article>
     <aside class="surface events-panel"><div class="panel-heading"><div><span class="eyebrow">IMPREVISTOS</span><h3>Eventos considerados</h3></div><span class="count-badge">${result.events.length}</span></div>${result.events.length ? `<div class="event-list">${result.events.map((event) => `<div class="event-item"><span class="event-icon">${icon('alert')}</span><div><strong>${escapeHtml(event.description)}</strong><span>Mês ${number(event.month)} · impacto de ${money(event.impact)}</span></div></div>`).join('')}</div>` : '<p class="muted-copy">Nenhum evento inesperado foi informado para esta simulação.</p>'}<div class="event-note">Os eventos exibidos são apenas aqueles retornados pela fonte de dados.</div></aside></section>
+  ${snapshot ? `<section class="surface processing-panel"><div class="panel-heading"><div><span class="eyebrow">DADOS DE ENTRADA</span><h3>Perfil considerado: ${escapeHtml(snapshot.name)}</h3><p>Valores do perfil no momento em que a simulação foi solicitada.</p></div></div><strong class="facts-title">Cadastrado no perfil</strong><div class="processing-facts"><div><span>Reservas</span><strong>${money(snapshot.reserves)}</strong></div><div><span>Despesas mensais (essenciais)</span><strong>${money(snapshot.expenses)} (${money(snapshot.essentialExpenses)})</strong></div><div><span>Parcelas mensais de dívidas</span><strong>${money(snapshot.debtPayments)}</strong></div><div><span>Renda cadastrada${snapshot.fixedIncome !== undefined ? ' (fixa)' : ''}</span><strong>${money(snapshot.income)}${snapshot.fixedIncome !== undefined ? ` (${money(snapshot.fixedIncome)})` : ''}</strong></div></div>${snapshot.effective ? `<strong class="facts-title">Considerado neste cenário${result.scenarioLabel ? `: ${escapeHtml(result.scenarioLabel)}` : ''} (valores do primeiro mês)</strong><div class="processing-facts"><div><span>Renda considerada</span><strong>${money(snapshot.effective.incomeConsidered)}</strong></div><div><span>Renda desconsiderada</span><strong>${money(snapshot.effective.incomeIgnored)}</strong></div><div><span>Despesas + parcelas de dívidas</span><strong>${money(snapshot.effective.expenses)} + ${money(snapshot.effective.debtPayments)}</strong></div><div><span>Reservas iniciais</span><strong>${money(snapshot.effective.reserves)}</strong></div></div>` : ''}${profileChangedSince ? `<div class="notice notice-warning">${icon('alert')}<div><strong>O perfil foi alterado depois desta simulação</strong><span>Os valores acima são os usados na época. Execute uma nova simulação para refletir os dados atuais do perfil.</span></div></div>` : ''}<p class="fine-print">ID do perfil: <span class="id-value">${escapeHtml(result.profileId)}</span></p></section>` : ''}
   <section class="surface processing-panel"><div class="panel-heading"><div><span class="eyebrow">TRANSPARÊNCIA</span><h3>Informações do processamento</h3><p>Condições técnicas que ajudam a interpretar o resultado.</p></div></div><div class="processing-facts"><div><span>Tempo de execução</span><strong>${result.processing.durationMs === undefined || !Number.isFinite(result.processing.durationMs) ? 'Não informado' : `${number(result.processing.durationMs)} ms`}</strong></div><div><span>Timeout informado</span><strong>${result.processing.timeout ? 'Sim' : 'Não'}</strong></div><div><span>Dados degradados</span><strong>${result.processing.degraded ? 'Sim' : 'Não'}</strong></div><div><span>Valores padrão</span><strong>${result.processing.defaultValuesUsed.length ? result.processing.defaultValuesUsed.length : 'Nenhum informado'}</strong></div></div>${result.processing.notes.length ? `<div class="processing-notes"><strong>Observações</strong>${result.processing.notes.map((note) => `<p>${escapeHtml(note)}</p>`).join('')}</div>` : ''}${result.inflationSummary ? `<div class="processing-inflation"><strong>Inflação</strong><p>${escapeHtml(result.inflationSummary)}</p></div>` : ''}</section>
   <div class="result-actions"><button class="button button-quiet" data-action="navigate" data-page="dashboard">Voltar ao dashboard</button><button class="button button-primary" data-action="navigate" data-page="simulation">Executar outra simulação ${icon('arrow')}</button></div>
   <div class="notice notice-info">${icon('info')}<div><strong>Importante</strong><span>Este resultado é uma projeção baseada nos dados e nas premissas utilizadas pelo simulador. Não representa garantia de sobrevivência financeira nem aconselhamento financeiro.</span></div></div>`;
@@ -352,6 +388,8 @@ function helpPage(): string {
     ['Como interpretar o resultado degradado?', 'Significa que parte dos dados esperados não estava disponível ou que o serviço utilizou valores padrão. Consulte os avisos e os metadados de processamento antes de interpretar a projeção.'],
     ['Por que há dados demonstrativos?', 'No modo Mock, o Vault utiliza perfis e resultados fictícios para permitir testar a interface antes da disponibilidade do backend. Esses valores não devem ser tratados como previsões reais.'],
     ['O que é inflação projetada?', 'É a premissa utilizada pelo simulador para representar possíveis alterações de preços ao longo do período. A origem, o valor e a disponibilidade dessa informação devem ser apresentados conforme o retorno do backend.'],
+    ['Por que o Vault mostrou um aviso de despesas elevadas?', 'O aviso aparece quando, nos dados do perfil, as despesas e parcelas de dívidas comprometem 80% ou mais da renda (crítico a partir de 100%) ou quando as reservas cobrem menos de 3 meses de despesas (crítico abaixo de 1 mês). É um indicador descritivo baseado apenas no que foi cadastrado; não é avaliação de crédito nem aconselhamento. Depois de fechado, o pop-up só reaparece se os valores do perfil mudarem, mas o aviso continua visível na visão geral.'],
+    ['O que cada cenário demonstrativo considera?', 'No Desemprego, a renda marcada como “Renda fixa” (salário) é desconsiderada e as rendas não fixas continuam. Nos demais cenários toda a renda continua e o cenário altera só o que lhe diz respeito: reservas (Reserva reduzida), despesas e parcelas (Alto comprometimento), um gasto único (Evento inesperado), inflação padrão sinalizada (Inflação indisponível), itens sensíveis ao câmbio por categoria (Desvalorização) ou reparos e moradia temporária (Desastre natural). Dívidas com saldo informado deixam de ser pagas ao quitar. Antes de executar, a tela mostra os valores considerados.'],
     ['Posso editar, reordenar ou excluir um perfil salvo?', 'No modo Mock, é possível editar, reordenar com as setas e excluir perfis. A exclusão pede confirmação e também remove o último resultado associado ao perfil. No modo API, o contrato ainda não define endpoints de atualização, exclusão ou ordenação persistente; por isso, essas operações não são enviadas ao servidor.'],
   ];
   return `<section class="help-layout"><article class="surface help-intro"><div class="help-intro-icon">${icon('help')}</div><div><span class="eyebrow">GUIA DO VAULT</span><h2>Planejar começa por entender.</h2><p>Consulte as explicações para interpretar cenários, políticas e informações de processamento.</p></div></article><article class="surface faq-panel"><div class="panel-heading"><div><span class="eyebrow">PERGUNTAS FREQUENTES</span><h3>Conceitos e utilização</h3></div></div>${entries.map(([question, answer], index) => `<details class="faq-item" ${index === 0 ? 'open' : ''}><summary>${escapeHtml(question)}${icon('chevron')}</summary><p>${escapeHtml(answer)}</p></details>`).join('')}</article><article class="surface disclaimer-panel"><div class="disclaimer-icon">${icon('shield')}</div><div><strong>Uso responsável</strong><p>O Vault é uma ferramenta de simulação. Os resultados são projeções condicionadas aos dados fornecidos e às premissas disponíveis. Não são garantia de resultado, recomendação de investimento ou aconselhamento financeiro.</p></div></article></section>`;
@@ -421,10 +459,128 @@ function activateWorkspace(user: AuthUser): void {
   mobileNavOpen = false;
 }
 
+/* ---------- Aviso (pop-up) de despesas elevadas ----------
+ * O diálogo é montado fora de #app para sobreviver às re-renderizações da interface
+ * e para não apagar os toasts. Fechar por qualquer caminho (botão, X ou Escape) registra
+ * o aviso como visto para os valores atuais do perfil; ele só reaparece se os valores mudarem.
+ */
+let expenseAlertHost: HTMLElement | null = null;
+let expenseAlertReturnFocus: HTMLElement | null = null;
+
+function expenseAlertMarkup(alert: ExpenseAlert): string {
+  const critical = alert.level === 'critical';
+  const figures: [string, string][] = [
+    ['Renda mensal', alert.income > 0 ? money(alert.income) : 'Não informada'],
+    ['Saídas mensais', money(alert.monthlyOutflow)],
+    ['Reservas', money(alert.reserves)],
+  ];
+  return `<div class="alert-overlay"><div class="alert-dialog alert-${alert.level}" role="alertdialog" aria-modal="true" aria-labelledby="expense-alert-title" aria-describedby="expense-alert-desc" tabindex="-1">
+    <div class="alert-head"><span class="alert-badge">${icon('alert')} ${critical ? 'Alerta crítico' : 'Atenção'}</span><button type="button" class="icon-button" data-alert-action="ack" aria-label="Fechar aviso">${icon('close')}</button></div>
+    <h2 id="expense-alert-title">${critical ? 'Suas despesas estão muito altas' : 'Suas despesas estão elevadas'}</h2>
+    <p id="expense-alert-desc">No perfil <strong>${escapeHtml(alert.profileName)}</strong>, o nível de despesas pode prejudicar sua capacidade de atravessar imprevistos.</p>
+    <ul class="alert-reasons">${alert.reasons.map((reason) => `<li><strong>${escapeHtml(reason.title)}</strong><span>${escapeHtml(reason.detail)}</span></li>`).join('')}</ul>
+    <dl class="alert-figures">${figures.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+    ${alert.topCategories.length ? `<p class="alert-extra"><strong>Maiores categorias de despesa:</strong> ${alert.topCategories.map((item) => `${escapeHtml(item.category)} (${money(item.amount)})`).join(', ')}.${alert.nonEssentialExpenses > 0 ? ` ${money(alert.nonEssentialExpenses)} das despesas estão marcadas como não essenciais.` : ''}</p>` : ''}
+    <p class="fine-print">Indicador descritivo calculado com os dados cadastrados neste perfil. Não é uma avaliação de crédito nem aconselhamento financeiro.</p>
+    <div class="alert-actions"><button type="button" class="button button-quiet" data-alert-action="ack">Entendi</button><button type="button" class="button button-primary" data-alert-action="review">Revisar despesas ${icon('arrow')}</button></div>
+  </div></div>`;
+}
+
+function closeExpenseAlert(acknowledge: ExpenseAlert | null, restoreFocus = true): void {
+  if (!expenseAlertHost) return;
+  expenseAlertHost.remove();
+  expenseAlertHost = null;
+  if (acknowledge) writeExpenseAlertAck(acknowledge.profileId, acknowledge.signature);
+  const previous = expenseAlertReturnFocus;
+  expenseAlertReturnFocus = null;
+  if (restoreFocus) {
+    if (previous && document.contains(previous)) previous.focus();
+    else document.querySelector<HTMLElement>('#main-content')?.focus({ preventScroll: true });
+  }
+}
+
+function openExpenseAlert(alert: ExpenseAlert): void {
+  closeExpenseAlert(null, false);
+  expenseAlertReturnFocus = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+  const host = document.createElement('div');
+  host.id = 'expense-alert-host';
+  host.innerHTML = expenseAlertMarkup(alert);
+  host.addEventListener('click', (event) => {
+    const action = (event.target as HTMLElement).closest<HTMLElement>('[data-alert-action]')?.dataset.alertAction;
+    if (action === 'ack') closeExpenseAlert(alert);
+    if (action === 'review') {
+      closeExpenseAlert(alert, false);
+      const profile = state.profiles.find((item) => item.id === alert.profileId);
+      if (profile) {
+        state.activeProfileId = profile.id;
+        writeActiveProfileId(profile.id);
+        if (draft.id !== profile.id) { draft = structuredClone(profile); writeDraft(draft); }
+      }
+      state.page = 'profile';
+      mobileNavOpen = false;
+      render();
+      document.querySelector<HTMLElement>('#main-content')?.focus({ preventScroll: true });
+    }
+  });
+  host.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { event.preventDefault(); closeExpenseAlert(alert); return; }
+    if (event.key !== 'Tab') return;
+    const focusable = [...host.querySelectorAll<HTMLElement>('button:not([disabled])')];
+    if (!focusable.length) return;
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    const current = document.activeElement;
+    if (event.shiftKey && (current === first || current === host.querySelector('.alert-dialog'))) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && current === last) { event.preventDefault(); first.focus(); }
+  });
+  document.body.append(host);
+  expenseAlertHost = host;
+  host.querySelector<HTMLElement>('.alert-dialog')?.focus();
+}
+
+/** Abre o pop-up quando o perfil completo tem despesas elevadas e o usuário ainda não viu este aviso. */
+function maybeShowExpenseAlert(profile: FinancialProfile | null | undefined, force = false): void {
+  if (!authUser || !profile || validateProfile(profile)) return;
+  const alert = assessExpenses(profile);
+  if (!alert) return;
+  if (!force && readExpenseAlertAck(profile.id) === alert.signature) return;
+  openExpenseAlert(alert);
+}
+
+/** Chave da última tela exibida: as animações de entrada só rodam quando ela muda. */
+let lastRenderKey: string | null = null;
+
+const prefersReducedMotion = (): boolean =>
+  document.documentElement.dataset.motion === 'reduced' || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Conta de zero até o valor final (elementos com data-countup). Pula a animação com "reduzir movimento". */
+function animateCounters(scope: ParentNode): void {
+  if (prefersReducedMotion()) return;
+  scope.querySelectorAll<HTMLElement>('[data-countup]').forEach((element) => {
+    const target = Number(element.dataset.countup);
+    if (!Number.isFinite(target)) return;
+    const finalText = element.textContent ?? '';
+    const format = (value: number): string => element.dataset.countupFormat === 'money' ? money(value) : String(Math.round(value));
+    const duration = 900;
+    const startedAt = performance.now();
+    element.textContent = format(0);
+    const tick = (now: number): void => {
+      if (!element.isConnected) return;
+      const progress = Math.min(1, (now - startedAt) / duration);
+      element.textContent = progress < 1 ? format(target * (1 - Math.pow(1 - progress, 3))) : finalText;
+      if (progress < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
 function render(): void {
   applyPreferences();
+  const renderKey = authUser ? `app:${state.page}` : `auth:${authView}`;
+  const entering = renderKey !== lastRenderKey;
+  lastRenderKey = renderKey;
   if (!authUser) {
     root!.innerHTML = authScreen();
+    if (entering) root!.querySelector('.auth-screen')?.classList.add('enter');
     return;
   }
   const content = ({
@@ -436,6 +592,10 @@ function render(): void {
     help: helpPage,
   } as const)[state.page]();
   root!.innerHTML = shell(content);
+  if (entering) {
+    root!.querySelector('#main-content')?.classList.add('enter');
+    animateCounters(root!);
+  }
 }
 
 function readProfileForm(): FinancialProfile {
@@ -445,7 +605,7 @@ function readProfileForm(): FinancialProfile {
     [...form.querySelectorAll<HTMLElement>(`[data-items="${kind}"] .item-row`)].map(build);
   const name = form.querySelector<HTMLInputElement>('[name="profileName"]')?.value.trim() ?? '';
   const description = form.querySelector<HTMLTextAreaElement>('[name="profileDescription"]')?.value.trim() ?? '';
-  const income = readRows('income', (row) => ({ id: row.dataset.itemId ?? makeItemId('inc'), name: row.querySelector<HTMLInputElement>('[data-list-name]')?.value.trim() ?? '', amount: parseMoneyInput(row.querySelector<HTMLInputElement>('[data-list-amount]')?.value ?? '0') }));
+  const income = readRows('income', (row) => ({ id: row.dataset.itemId ?? makeItemId('inc'), name: row.querySelector<HTMLInputElement>('[data-list-name]')?.value.trim() ?? '', amount: parseMoneyInput(row.querySelector<HTMLInputElement>('[data-list-amount]')?.value ?? '0'), fixed: row.querySelector<HTMLInputElement>('[data-list-fixed]')?.checked ?? true }));
   const readExpense = (kind: 'fixedExpenses' | 'variableExpenses'): ExpenseItem[] => readRows(kind, (row) => ({
     id: row.dataset.itemId ?? makeItemId('exp'),
     name: row.querySelector<HTMLInputElement>('[data-list-name]')?.value.trim() ?? '',
@@ -483,6 +643,12 @@ function applyAccessibilityChange(key: keyof AccessibilitySettings, value: Acces
 }
 
 async function runSimulation(): Promise<void> {
+  // O seletor da tela é a fonte da verdade do que o usuário vê; mantém o estado alinhado a ele.
+  const pickerId = document.querySelector<HTMLSelectElement>('#simulation-profile-select')?.value;
+  if (pickerId && pickerId !== state.activeProfileId && state.profiles.some((item) => item.id === pickerId)) {
+    state.activeProfileId = pickerId;
+    writeActiveProfileId(pickerId);
+  }
   const selectedProfileId = state.activeProfileId;
   const currentProfile = state.profiles.find((item) => item.id === selectedProfileId) ?? null;
   const profile = currentProfile ? structuredClone(currentProfile) : null;
@@ -521,6 +687,7 @@ async function runSimulation(): Promise<void> {
     if (result.profileId !== profile.id) {
       throw new Error('A simulação retornou um resultado associado a outro perfil. O resultado não foi salvo.');
     }
+    result.profileSnapshot = result.profileSnapshot ?? buildProfileSnapshot(profile);
     state.currentSimulation = result;
     state.lastSimulation = result;
     writeLastSimulation(result);
@@ -554,6 +721,7 @@ root.addEventListener('click', async (event) => {
       break;
     }
     case 'logout': {
+      closeExpenseAlert(null, false);
       clearAuthSession();
       authUser = null;
       authView = 'login';
@@ -600,7 +768,9 @@ root.addEventListener('click', async (event) => {
       writeActiveProfileId(state.activeProfileId);
       const selected = activeProfile();
       if (selected) { draft = structuredClone(selected); writeDraft(draft); }
-      state.page = 'profile'; render(); break;
+      state.page = 'profile'; render();
+      maybeShowExpenseAlert(selected);
+      break;
     }
     case 'move-profile': {
       if (running) { toast('Aguarde a simulação terminar antes de reorganizar os perfis.', 'info'); break; }
@@ -628,6 +798,7 @@ root.addEventListener('click', async (event) => {
       if (!confirmed) break;
       state.profiles = state.profiles.filter((item) => item.id !== profileId);
       writeProfiles(state.profiles);
+      clearExpenseAlertAck(profileToDelete.id);
       if (state.activeProfileId === profileId) {
         const nextProfile = state.profiles[Math.min(profileIndex, state.profiles.length - 1)] ?? null;
         state.activeProfileId = nextProfile?.id ?? null;
@@ -654,14 +825,15 @@ root.addEventListener('click', async (event) => {
     case 'save-draft': {
       draft = readProfileForm();
       writeDraft(draft);
+      render();
       toast('Rascunho salvo neste navegador. O perfil do servidor não foi alterado.', 'success');
-      render(); break;
+      break;
     }
     case 'add-row': {
       draft = readProfileForm();
       const kind = target.dataset.list as keyof Pick<FinancialProfile, 'income' | 'fixedExpenses' | 'variableExpenses' | 'reserves' | 'debts'>;
       const id = makeItemId(kind);
-      if (kind === 'income') draft.income.push({ id, name: '', amount: 0 });
+      if (kind === 'income') draft.income.push({ id, name: '', amount: 0, fixed: true });
       if (kind === 'fixedExpenses' || kind === 'variableExpenses') draft[kind].push({ id, name: '', amount: 0, category: 'Outros', essential: false });
       if (kind === 'reserves') draft.reserves.push({ id, name: '', amount: 0 });
       if (kind === 'debts') draft.debts.push({ id, name: '', balance: 0, monthlyPayment: 0 });
@@ -677,6 +849,7 @@ root.addEventListener('click', async (event) => {
       }
       break;
     }
+    case 'show-expense-alert': maybeShowExpenseAlert(activeProfile(), true); break;
     case 'run-simulation': await runSimulation(); break;
   }
 });
@@ -686,8 +859,8 @@ root.addEventListener('change', (event) => {
   if (target instanceof HTMLInputElement) {
     if (target.dataset.setting === 'highContrast') applyAccessibilityChange('highContrast', target.checked);
     if (target.dataset.setting === 'reduceMotion') applyAccessibilityChange('reduceMotion', target.checked);
-    if (target.name === 'policy' && ['standard', 'economic', 'emergency'].includes(target.value)) selectedPolicy = target.value as Policy;
-    if (target.name === 'scenario' && mockScenarios.some((scenario) => scenario.value === target.value)) selectedScenario = target.value as MockScenario;
+    if (target.name === 'policy' && ['standard', 'economic', 'emergency'].includes(target.value)) { selectedPolicy = target.value as Policy; refreshScenarioPreview(); }
+    if (target.name === 'scenario' && mockScenarios.some((scenario) => scenario.value === target.value)) { selectedScenario = target.value as MockScenario; refreshScenarioPreview(); }
   }
   if (target instanceof HTMLSelectElement && target.id === 'simulation-profile-select') {
     const selected = state.profiles.find((item) => item.id === target.value);
@@ -698,6 +871,7 @@ root.addEventListener('change', (event) => {
     writeDraft(draft);
     render();
     toast(`Perfil “${selected.name}” selecionado para a simulação.`, 'success');
+    maybeShowExpenseAlert(selected);
   }
 });
 
@@ -720,6 +894,7 @@ root.addEventListener('submit', async (event) => {
       authFeedback = null;
       activateWorkspace(user);
       render();
+      maybeShowExpenseAlert(activeProfile());
     } catch (error) {
       authFeedback = { type: 'error', message: error instanceof Error ? error.message : 'Não foi possível validar o acesso neste navegador.' };
       render();
@@ -768,6 +943,7 @@ root.addEventListener('submit', async (event) => {
     if (error) { toast(error, 'error'); return; }
     const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
     if (button) { button.disabled = true; button.innerHTML = '<span class="spinner"></span> Salvando...'; }
+    let savedMessage = '';
     try {
       if (USE_MOCKS) {
         const existing = state.profiles.find((item) => item.id === draft.id);
@@ -781,7 +957,7 @@ root.addEventListener('submit', async (event) => {
         state.activeProfileId = saved.id;
         writeActiveProfileId(state.activeProfileId);
         draft = structuredClone(saved);
-        toast(existing ? 'Perfil atualizado neste navegador.' : 'Perfil demonstrativo cadastrado com sucesso.', 'success');
+        savedMessage = existing ? 'Perfil atualizado neste navegador.' : 'Perfil demonstrativo cadastrado com sucesso.';
       } else {
         const created = await profileApi.create(draft);
         if (!created.id || created.id.startsWith('draft-')) throw new ApiError('A resposta do cadastro não apresentou um identificador de perfil. Verifique o DTO do endpoint POST /perfis.', 200);
@@ -789,14 +965,16 @@ root.addEventListener('submit', async (event) => {
         state.activeProfileId = created.id;
         writeActiveProfileId(state.activeProfileId);
         draft = structuredClone(created);
-        toast('Perfil enviado e retornado pela API.', 'success');
+        savedMessage = 'Perfil enviado e retornado pela API.';
       }
       writeDraft(draft);
       render();
+      toast(savedMessage, 'success');
+      maybeShowExpenseAlert(activeProfile());
     } catch (error) {
       const message = error instanceof ApiError ? error.message : 'Não foi possível salvar o perfil.';
-      toast(message, 'error');
       render();
+      toast(message, 'error');
     }
   } else if (kind === 'lookup-profile') {
     event.preventDefault();
@@ -811,6 +989,7 @@ root.addEventListener('submit', async (event) => {
       writeActiveProfileId(state.activeProfileId);
       draft = structuredClone(loaded);
       render(); toast('Perfil consultado com sucesso.', 'success');
+      maybeShowExpenseAlert(activeProfile());
     } catch (error) {
       toast(error instanceof ApiError ? error.message : 'Não foi possível consultar o perfil.', 'error');
     }
@@ -828,3 +1007,4 @@ window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', (
 if (!USE_MOCKS && !state.lastSimulation) state.currentSimulation = null;
 if (!USE_MOCKS && state.profiles.length === 0) draft = readDraft() ?? createEmptyProfile();
 render();
+maybeShowExpenseAlert(activeProfile());

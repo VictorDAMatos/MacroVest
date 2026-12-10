@@ -735,3 +735,123 @@ h1, h2, h3 { font-family: 'Manrope', 'DM Sans', sans-serif; }
   .auth-form-options .auth-text-button { text-align: right; }
   .auth-footer { font-size: .59rem; }
 }
+
+/* ---------- Aviso de despesas elevadas ---------- */
+.notice-danger { border-color: rgba(200,94,102,.32); background: rgba(200,94,102,.07); }
+.notice-danger > .icon { color: var(--red); }
+.alert-overlay { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 20px; background: rgba(7,18,31,.55); backdrop-filter: blur(3px); overflow-y: auto; }
+.alert-dialog { width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-top: 4px solid var(--amber); border-radius: 16px; padding: 24px 26px; box-shadow: 0 25px 80px rgba(0,0,0,.28); }
+.alert-dialog.alert-critical { border-top-color: var(--red); }
+.alert-dialog:focus { outline: none; }
+.alert-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.alert-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 20px; font-size: 0.6429rem; font-weight: 800; letter-spacing: .7px; text-transform: uppercase; color: var(--amber); background: rgba(194,138,50,.13); }
+.alert-badge .icon { width: 14px; height: 14px; }
+.alert-critical .alert-badge { color: var(--red); background: rgba(200,94,102,.13); }
+:root:not([data-theme='dark']) .alert-badge { color: #8a5f12; }
+:root:not([data-theme='dark']) .alert-critical .alert-badge { color: #a53a43; }
+.alert-dialog h2 { font-size: 1.2857rem; margin: 0 0 8px; line-height: 1.25; }
+.alert-dialog > p { margin: 0; color: var(--muted); font-size: 0.7857rem; line-height: 1.55; }
+.alert-reasons { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 9px; }
+.alert-reasons li { padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+.alert-reasons strong, .alert-reasons span { display: block; }
+.alert-reasons strong { font-size: 0.7857rem; margin-bottom: 3px; }
+.alert-reasons span { font-size: 0.7143rem; color: var(--muted); line-height: 1.5; }
+.alert-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.alert-figures div { padding: 10px 11px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+.alert-figures dt { font-size: 0.5714rem; letter-spacing: .6px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+.alert-figures dd { margin: 3px 0 0; font-size: 0.8571rem; font-weight: 800; }
+.alert-extra { margin: 0 0 8px; font-size: 0.7143rem; color: var(--muted); line-height: 1.55; }
+.alert-dialog > .fine-print { margin-top: 12px; }
+.alert-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+:root[data-contrast='high'] .alert-dialog { border: 2px solid var(--text); border-top-width: 6px; }
+:root[data-contrast='high'] .alert-reasons li, :root[data-contrast='high'] .alert-figures div { border-width: 2px; }
+@media (max-width: 520px) {
+  body:has(#expense-alert-host) .toast-region { top: auto; bottom: 14px; }
+  .alert-dialog { padding: 20px 18px; }
+  .alert-figures { grid-template-columns: 1fr; }
+  .alert-actions .button { flex: 1; justify-content: center; }
+}
+
+/* ---------- Prévia do cenário e dados de entrada ---------- */
+.effects-list { margin: 12px 0 0; padding-left: 18px; color: var(--muted); font-size: 0.6786rem; line-height: 1.55; }
+.effects-list li + li { margin-top: 3px; }
+.facts-title { display: block; margin: 12px 0 8px; font-size: 0.7143rem; }
+
+/* ---------- Movimento ----------
+ * Entrada de telas, números que contam, gráfico que se desenha, etapas do processamento
+ * e pop-up. Todas as animações ficam desligadas com "Reduzir animações" (configuração do
+ * app) e com prefers-reduced-motion do sistema; as transições de hover já são zeradas
+ * pelas regras globais de movimento reduzido.
+ */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pop { 0% { opacity: 0; transform: scale(.4); } 65% { transform: scale(1.18); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(16px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes soft-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.25); } }
+@keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(21,155,155,.45); } 100% { box-shadow: 0 0 0 9px rgba(21,155,155,0); } }
+
+.metric-value, .survival-number, .result-duration { font-variant-numeric: tabular-nums; }
+.result-duration b { font: inherit; letter-spacing: inherit; }
+
+/* Interações ao passar o mouse e ao clicar */
+.metric-card, .policy-card, .scenario-option, .profile-list-item { transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease, background .18s ease; }
+.metric-card:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgba(15,30,50,.12); }
+.policy-card:hover, .scenario-option:hover { transform: translateY(-2px); border-color: var(--teal); }
+.button:not(:disabled):hover { transform: translateY(-1px); }
+.button:not(:disabled):active { transform: translateY(0) scale(.98); }
+.nav-link { transition: background .18s ease, color .18s ease, padding-left .18s ease; }
+.nav-link:not(.active):hover { padding-left: 16px; }
+
+/* Etapas do processamento (refletem o estado real; sem percentual) */
+.process-steps { list-style: none; display: flex; margin: 22px 0 0; padding: 0; }
+.process-steps li { flex: 1; position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 0.6429rem; font-weight: 700; color: var(--muted-2); }
+.process-steps li::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); position: relative; z-index: 1; transition: background .3s ease, border-color .3s ease; }
+.process-steps li::after { content: ''; position: absolute; top: 6px; left: calc(50% + 11px); right: calc(-50% + 11px); height: 2px; background: var(--line); transition: background .4s ease; }
+.process-steps li:last-child::after { display: none; }
+.process-steps li.done::before { background: var(--teal); border-color: var(--teal); }
+.process-steps li.done::after { background: var(--teal); }
+.process-steps li.active::before { border-color: var(--teal); }
+.process-steps li.done, .process-steps li.active { color: var(--text); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion='reduced']) .main-content.enter > * { animation: rise .5s cubic-bezier(.2,.7,.2,1) backwards; }
+  :root:not([data-motion='reduced']) .main-content.enter > :nth-child(2) { animation-delay: 70ms; }
+  :root:not([data-motion='reduced']) .main-content.enter > :nth-child(3) { animation-delay: 140ms; }
+  :root:not([data-motion='reduced']) .main-content.enter > :nth-child(4) { animation-delay: 210ms; }
+  :root:not([data-motion='reduced']) .main-content.enter > :nth-child(5) { animation-delay: 280ms; }
+  :root:not([data-motion='reduced']) .main-content.enter > :nth-child(n+6) { animation-delay: 340ms; }
+  :root:not([data-motion='reduced']) .main-content.enter > .metrics-grid { animation: none; }
+  :root:not([data-motion='reduced']) .main-content.enter .metrics-grid .metric-card { animation: rise .5s cubic-bezier(.2,.7,.2,1) backwards; }
+  :root:not([data-motion='reduced']) .main-content.enter .metrics-grid .metric-card:nth-child(2) { animation-delay: 70ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .metrics-grid .metric-card:nth-child(3) { animation-delay: 140ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .metrics-grid .metric-card:nth-child(4) { animation-delay: 210ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .chart-line { stroke-dasharray: 1; animation: draw 1.2s .3s cubic-bezier(.4,0,.2,1) backwards; }
+  :root:not([data-motion='reduced']) .main-content.enter .chart-area { animation: fade-in 1s .7s ease backwards; }
+  :root:not([data-motion='reduced']) .main-content.enter .chart-point { transform-box: fill-box; transform-origin: center; animation: pop .4s calc(.5s + var(--i, 0) * 40ms) ease backwards; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(-n+12) { animation: rise .4s ease backwards; }
+  :root:not([data-motion='reduced']) .auth-screen.enter .auth-showcase-copy { animation: rise .6s cubic-bezier(.2,.7,.2,1) .05s backwards; }
+  :root:not([data-motion='reduced']) .auth-screen.enter .auth-form, :root:not([data-motion='reduced']) .auth-screen.enter .auth-recovery-result { animation: rise .5s cubic-bezier(.2,.7,.2,1) .12s backwards; }
+  :root:not([data-motion='reduced']) .alert-overlay { animation: fade-in .2s ease backwards; }
+  :root:not([data-motion='reduced']) .alert-dialog { animation: dialog-in .32s cubic-bezier(.2,.8,.2,1) backwards; }
+  :root:not([data-motion='reduced']) .alert-critical .alert-badge .icon { animation: soft-pulse 1.6s ease-in-out 2; }
+  :root:not([data-motion='reduced']) .alert-reasons li { animation: rise .4s ease backwards; }
+  :root:not([data-motion='reduced']) .alert-reasons li:nth-child(1) { animation-delay: .15s; }
+  :root:not([data-motion='reduced']) .alert-reasons li:nth-child(2) { animation-delay: .25s; }
+  :root:not([data-motion='reduced']) .processing-overlay.is-entering { animation: fade-in .2s ease backwards; }
+  :root:not([data-motion='reduced']) .processing-overlay.is-entering .processing-card { animation: dialog-in .3s cubic-bezier(.2,.8,.2,1) backwards; }
+  :root:not([data-motion='reduced']) .process-steps li.active::before { animation: ring 1.4s ease-out infinite; }
+  :root:not([data-motion='reduced']) .process-steps li.done::before { animation: pop .35s ease backwards; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(1) { animation-delay: 385ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(2) { animation-delay: 420ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(3) { animation-delay: 455ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(4) { animation-delay: 490ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(5) { animation-delay: 525ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(6) { animation-delay: 560ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(7) { animation-delay: 595ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(8) { animation-delay: 630ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(9) { animation-delay: 665ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(10) { animation-delay: 700ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(11) { animation-delay: 735ms; }
+  :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(12) { animation-delay: 770ms; }
+}

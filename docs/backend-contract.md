@@ -106,3 +106,11 @@ A normalização de status reconhece estados comuns em português e inglês. O b
 - Não há repetição automática de `POST`.
 - O cabeçalho de idempotência é opcional e depende de configuração explícita.
 - O limite local do polling não deve ser confundido com cancelamento do processamento do lado do servidor.
+
+## Simulação demonstrativa e dados do perfil (Mock)
+
+No modo Mock, `createMockSimulation()` calcula o resultado a partir do perfil selecionado. Isso é exclusivamente demonstrativo e não define nem antecipa regras do backend. Nenhum endpoint novo foi criado: no modo API o frontend continua enviando apenas `{ "policy": ... }` para `POST /perfis/{id}/simulacoes`, usando o ID do perfil selecionado, e o backend calcula com o perfil que tem armazenado.
+
+O campo opcional `profileSnapshot` do resultado é preenchido pelo próprio frontend (totais do perfil exibidos no Vault na hora da solicitação) e não faz parte de nenhum DTO do backend. Ele serve para a tela de resultado mostrar quais dados foram considerados e avisar quando o perfil mudou depois da simulação.
+
+O campo opcional `fixed` das rendas (renda fixa/salário) existe apenas no frontend. Ele **não** é enviado em `POST /perfis`, porque o contrato do backend desconhece esse campo; ao ler perfis da API, rendas sem `fixed` contam como fixas. Se o backend passar a distinguir renda fixa de não fixa (necessário para um cenário real de desemprego), os adaptadores em `src/services/api.ts` devem ser ajustados ao contrato real.

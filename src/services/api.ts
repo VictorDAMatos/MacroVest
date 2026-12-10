@@ -82,7 +82,7 @@ export const adaptProfileResponse = (raw: unknown, fallback?: FinancialProfile):
     createdAt: asString(pick(data, ['createdAt', 'criadoEm', 'dataCriacao']), base?.createdAt ?? new Date().toISOString()),
     income: mapRows(incomeRows, (entry, index) => {
       const item = isRecord(entry) ? entry : {};
-      return { id: asString(pick(item, ['id']), `income-${index}`), name: asString(pick(item, ['name', 'nome']), 'Renda'), amount: asNumber(pick(item, ['amount', 'valor'])) };
+      return { id: asString(pick(item, ['id']), `income-${index}`), name: asString(pick(item, ['name', 'nome']), 'Renda'), amount: asNumber(pick(item, ['amount', 'valor'])), fixed: Boolean(pick(item, ['fixed', 'fixa', 'rendaFixa'], true)) };
     }, base?.income ?? []),
     fixedExpenses: mapRows(fixedRows, (entry, index) => {
       const item = isRecord(entry) ? entry : {};

@@ -36,6 +36,38 @@ npm run preview
 
 O preview será servido em `http://localhost:4173`.
 
+## Aviso de despesas elevadas
+
+Quando um perfil completo tem despesas altas, o Vault abre um pop-up acessível (`role="alertdialog"`, foco preso, fechamento por Escape) ao salvar o perfil, ao selecioná-lo ou ao entrar no app. A lógica fica em `src/utils/expense-alerts.ts`, com os limites em `EXPENSE_ALERT_THRESHOLDS`:
+
+| Situação | Atenção | Crítico |
+|---|---|---|
+| Despesas + parcelas de dívidas sobre a renda | ≥ 80% | ≥ 100% |
+| Reservas em meses de despesas | < 3 meses | < 1 mês |
+
+Os indicadores são descritivos, calculados só com os dados cadastrados, e não fazem parte do motor de simulação. Fechar o pop-up registra o aviso como visto (`localStorage`, por conta e por perfil); ele só reaparece se renda, saídas ou reservas mudarem. A visão geral mantém um aviso permanente com o botão "Ver detalhes".
+
+## Simulação no modo Mock
+
+A simulação demonstrativa projeta o fluxo de caixa mês a mês (até 60 meses) com os dados do perfil selecionado: renda (fixa e não fixa), despesas por categoria e essencialidade, reservas e dívidas (saldo e parcela). Cada cenário altera só o que lhe diz respeito:
+
+| Cenário | Efeito |
+|---|---|
+| Desemprego | Renda fixa (salário) desconsiderada; rendas não fixas continuam |
+| Base | Renda mantida, sem eventos extraordinários |
+| Reserva reduzida | Reservas iniciais a 25%; renda mantida |
+| Alto comprometimento | Despesas e parcelas +35%; renda mantida |
+| Evento inesperado | Gasto único de 90% das saídas mensais no mês 4 |
+| Inflação indisponível | Inflação padrão aplicada e resultado marcado como degradado |
+| Desvalorização da moeda | Pressão crescente sobre categorias sensíveis ao câmbio (Transporte, Alimentação, Saúde…); renda nominal igual |
+| Desastre natural | Reparos (2× as saídas, mês 3) e moradia temporária (meses 4 a 6) |
+
+As políticas (essenciais integrais; 50% ou 0% das não essenciais) e todos os números ficam em `src/data/mock-data.ts` e são ilustrativos: não reproduzem o motor do backend. Dívidas com saldo informado são quitadas e deixam de pesar; não são modelados juros, impostos, rescisão, seguro-desemprego nem reajuste de renda. Quando a renda cobre os custos, o resultado mostra “60+ meses” (sem esgotamento). O resultado guarda um `profileSnapshot` com os valores cadastrados e os efetivamente usados no cenário, exibidos na tela de resultado; a tela de simulação mostra uma prévia antes de executar. Cada linha de renda tem a opção “Renda fixa” (padrão: marcada; perfis antigos contam como fixa). No modo API, quem calcula é o backend; o frontend só envia o ID do perfil selecionado em `POST /perfis/{id}/simulacoes`.
+
+## Animações
+
+As telas entram com um movimento suave (só quando a tela muda, não a cada interação), os valores principais contam até o número final, o gráfico se desenha, o processamento mostra etapas reais (envio, recebida, processando; sem percentual inventado) e o pop-up de despesas entra com transição. As regras ficam no fim de `src/styles.css` (bloco "Movimento") e a contagem em `animateCounters()` de `src/main.ts`. Tudo é desligado pela opção "Reduzir animações" das configurações e por `prefers-reduced-motion` do sistema.
+
 ## Configuração de integração
 
 Copie `.env.example` para `.env` e ajuste os valores. No PowerShell do Windows, use `Copy-Item .env.example .env`:

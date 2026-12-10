@@ -7,6 +7,7 @@ const KEYS = {
   drafts: 'vault.profile.drafts.v1',
   lastSimulation: 'vault.lastSimulation.v1',
   preferences: 'vault.preferences.v1',
+  expenseAlertAcks: 'vault.expenseAlerts.acknowledged.v1',
 } as const;
 
 let storageScope = 'guest';
@@ -55,6 +56,24 @@ export const readLastSimulation = (): SimulationResult | null =>
 export const writeLastSimulation = (result: SimulationResult | null): void => {
   if (result) localStorage.setItem(scopedKey(KEYS.lastSimulation), JSON.stringify(result));
   else localStorage.removeItem(scopedKey(KEYS.lastSimulation));
+};
+
+/**
+ * Avisos de despesas elevadas já reconhecidos pelo usuário: perfil → assinatura do aviso.
+ * Enquanto os valores do perfil não mudam, a assinatura é a mesma e o pop-up não reaparece.
+ */
+const readExpenseAlertAcks = (): Record<string, string> =>
+  safeParse<Record<string, string>>(localStorage.getItem(scopedKey(KEYS.expenseAlertAcks)), {});
+
+export const readExpenseAlertAck = (profileId: string): string | null =>
+  readExpenseAlertAcks()[profileId] ?? null;
+
+export const writeExpenseAlertAck = (profileId: string, signature: string): void =>
+  localStorage.setItem(scopedKey(KEYS.expenseAlertAcks), JSON.stringify({ ...readExpenseAlertAcks(), [profileId]: signature }));
+
+export const clearExpenseAlertAck = (profileId: string): void => {
+  const { [profileId]: _removed, ...rest } = readExpenseAlertAcks();
+  localStorage.setItem(scopedKey(KEYS.expenseAlertAcks), JSON.stringify(rest));
 };
 
 const defaultAccessibility: AccessibilitySettings = {
