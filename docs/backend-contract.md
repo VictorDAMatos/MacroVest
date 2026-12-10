@@ -114,3 +114,25 @@ No modo Mock, `createMockSimulation()` calcula o resultado a partir do perfil se
 O campo opcional `profileSnapshot` do resultado é preenchido pelo próprio frontend (totais do perfil exibidos no Vault na hora da solicitação) e não faz parte de nenhum DTO do backend. Ele serve para a tela de resultado mostrar quais dados foram considerados e avisar quando o perfil mudou depois da simulação.
 
 O campo opcional `fixed` das rendas (renda fixa/salário) existe apenas no frontend. Ele **não** é enviado em `POST /perfis`, porque o contrato do backend desconhece esse campo; ao ler perfis da API, rendas sem `fixed` contam como fixas. Se o backend passar a distinguir renda fixa de não fixa (necessário para um cenário real de desemprego), os adaptadores em `src/services/api.ts` devem ser ajustados ao contrato real.
+
+## Retorno do teste em modo API (10/12/2026)
+
+O responsável pelo back-end testou o frontend em modo API e relatou:
+
+1. **Não foi possível cadastrar perfis**: o formulário recebia "o nome é obrigatório" mesmo com o nome preenchido. Essa mensagem **não existe no frontend**; ela vem da validação do backend. O frontend envia o payload provisório (`name`, `description`, `income`, `fixedExpenses`, `variableExpenses`, `reserves`, `debts`), em inglês, e o backend provavelmente espera `nome` (ou outra estrutura). O DTO real continua desconhecido.
+2. **Só funcionou com dados simulados**: esperado, pois o modo Mock não depende do contrato.
+3. **Consulta de perfil por ID voltou zerada**: o adaptador só lê listas de itens com alguns apelidos de campo. Se o backend devolve valores numéricos soltos ou nomes diferentes, o perfil ficava vazio sem aviso.
+
+### O que mudou no frontend (apenas diagnóstico; contrato NÃO foi inventado)
+
+- Erros da API agora mostram a mensagem do backend, os detalhes por campo (`errors`, `erros`, `details`, `detalhes`, `campos`, `violations`) e o status HTTP, ex.: `nome é obrigatório (nome: não pode ser vazio) [HTTP 400]`.
+- Se `GET /perfis/{id}` devolver algo sem listas financeiras legíveis, o frontend **não** adiciona um perfil zerado: mostra erro listando os campos recebidos e seus tipos. Campos não reconhecidos são registrados em `console.warn`.
+- Verificado apenas com um backend **simulado (stub)** no teste do navegador; nada foi testado contra o backend real.
+
+### Necessário do backend para fechar a integração
+
+- JSON exato aceito por `POST /perfis` (nomes dos campos, estrutura de itens, campos obrigatórios) e um exemplo de resposta.
+- Exemplo real de resposta de `GET /perfis/{id}` (ou a classe DTO/controller).
+- DTOs de requisição e resposta das simulações e a lista de status.
+
+Com isso, `profileToCreatePayload` e `adaptProfileResponse` em `src/services/api.ts` são ajustados em um único ponto.

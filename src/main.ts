@@ -107,9 +107,9 @@ const selectedResult = (): SimulationResult | null => state.currentSimulation ??
 function toast(message: string, type: 'success' | 'error' | 'info' = 'success'): void {
   const region = document.querySelector<HTMLDivElement>('#toast-region');
   if (!region) return;
-  region.innerHTML = `<div class="toast toast-${type}" role="status">${icon(type === 'error' ? 'alert' : type === 'success' ? 'check' : 'help')}<span>${escapeHtml(message)}</span><button class="icon-button toast-close" aria-label="Fechar aviso" data-action="dismiss-toast">${icon('close')}</button></div>`;
+  region.innerHTML = `<div class="toast toast-${type}" role="${type === 'error' ? 'alert' : 'status'}">${icon(type === 'error' ? 'alert' : type === 'success' ? 'check' : 'help')}<span>${escapeHtml(message)}</span><button class="icon-button toast-close" aria-label="Fechar aviso" data-action="dismiss-toast">${icon('close')}</button></div>`;
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, 4300);
+  toastTimer = window.setTimeout(() => { region.innerHTML = ''; }, Math.min(16000, Math.max(4300, message.length * 75)));
 }
 
 function resolvedTheme(): 'light' | 'dark' {

@@ -45,6 +45,7 @@ Quando um perfil completo tem despesas altas, o Vault abre um pop-up acessível 
 | Despesas + parcelas de dívidas sobre a renda | ≥ 80% | ≥ 100% |
 | Reservas em meses de despesas | < 3 meses | < 1 mês |
 
+Reservas baixas **sozinhas não disparam** o aviso (renda folgada não é despesa alta): a cobertura só conta quando a renda já está comprometida em 80% ou mais, ou quando não há renda informada.
 Os indicadores são descritivos, calculados só com os dados cadastrados, e não fazem parte do motor de simulação. Fechar o pop-up registra o aviso como visto (`localStorage`, por conta e por perfil); ele só reaparece se renda, saídas ou reservas mudarem. A visão geral mantém um aviso permanente com o botão "Ver detalhes".
 
 ## Simulação no modo Mock

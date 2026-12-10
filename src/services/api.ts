@@ -63,6 +63,24 @@ const adaptMonthly = (value: unknown, index: number): MonthlyResult => {
   };
 };
 
+const PROFILE_ID_KEYS = ['id', 'perfilId', 'idPerfil'];
+const PROFILE_FINANCIAL_KEYS = ['income', 'renda', 'fontesRenda', 'fixedExpenses', 'despesasFixas', 'variableExpenses', 'despesasVariaveis', 'reserves', 'reservas', 'debts', 'dividas'];
+const PROFILE_KNOWN_KEYS = [...PROFILE_ID_KEYS, 'data', 'name', 'nome', 'identificador', 'description', 'descricao', 'createdAt', 'criadoEm', 'dataCriacao', ...PROFILE_FINANCIAL_KEYS];
+
+/** Resume o que a API devolveu num perfil: campos recebidos (com o tipo), não reconhecidos e se há listas financeiras legíveis. */
+export const describeProfileResponse = (raw: unknown): { keys: string[]; described: string[]; unmapped: string[]; hasFinancialData: boolean } => {
+  const data = isRecord(raw) && isRecord(raw.data) ? raw.data : isRecord(raw) ? raw : {};
+  const keys = Object.keys(data);
+  const kind = (value: unknown): string => Array.isArray(value) ? 'lista' : value === null ? 'nulo' : typeof value === 'number' ? 'número' : typeof value === 'string' ? 'texto' : typeof value === 'boolean' ? 'booleano' : 'objeto';
+  return {
+    keys,
+    described: keys.map((key) => `${key} (${kind(data[key])})`),
+    unmapped: keys.filter((key) => !PROFILE_KNOWN_KEYS.includes(key)),
+    // O adaptador só sabe ler LISTAS de itens; um número (ex.: despesasFixas: 1500) viraria um perfil zerado.
+    hasFinancialData: keys.some((key) => PROFILE_FINANCIAL_KEYS.includes(key) && Array.isArray(data[key])),
+  };
+};
+
 export const adaptProfileResponse = (raw: unknown, fallback?: FinancialProfile): FinancialProfile => {
   const data = isRecord(raw) && isRecord(raw.data) ? raw.data : isRecord(raw) ? raw : {};
   const base = fallback;
@@ -161,6 +179,18 @@ export const profileToCreatePayload = (profile: FinancialProfile): Record<string
   debts: profile.debts.map(({ name, balance, monthlyPayment }) => ({ name, balance, monthlyPayment })),
 });
 
+/** Converte listas de erros de validação (strings ou { campo, mensagem }) em texto curto. */
+const describeErrorDetails = (raw: unknown): string => {
+  if (!Array.isArray(raw)) return '';
+  return raw.slice(0, 5).map((entry) => {
+    if (typeof entry === 'string') return entry;
+    if (!isRecord(entry)) return '';
+    const field = asString(pick(entry, ['field', 'campo', 'property', 'propriedade']));
+    const text = asString(pick(entry, ['message', 'mensagem', 'defaultMessage', 'erro']));
+    return field ? `${field}: ${text}` : text;
+  }).filter(Boolean).join('; ');
+};
+
 const request = async <T>(path: string, init: RequestInit = {}, timeoutMs = 15000): Promise<T> => {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -176,8 +206,9 @@ const request = async <T>(path: string, init: RequestInit = {}, timeoutMs = 1500
       try { body = JSON.parse(bodyText); } catch { body = bodyText; }
     }
     if (!response.ok) {
-      const message = isRecord(body) ? asString(pick(body, ['message', 'mensagem', 'error', 'erro']), response.statusText) : response.statusText;
-      throw new ApiError(message || 'Não foi possível concluir a comunicação com o servidor.', response.status, body);
+      const message = isRecord(body) ? asString(pick(body, ['message', 'mensagem', 'error', 'erro']), response.statusText) : (typeof body === 'string' && body.length < 300 ? body : response.statusText);
+      const details = isRecord(body) ? describeErrorDetails(pick(body, ['errors', 'erros', 'details', 'detalhes', 'campos', 'violations'])) : '';
+      throw new ApiError(`${message || 'Não foi possível concluir a comunicação com o servidor.'}${details ? ` (${details})` : ''} [HTTP ${response.status}]`, response.status, body);
     }
     return body as T;
   } catch (error) {
@@ -197,6 +228,11 @@ export class ApiProfileService {
 
   async get(id: string): Promise<FinancialProfile> {
     const response = await request<unknown>(`/perfis/${encodeURIComponent(id)}`, { method: 'GET' });
+    const info = describeProfileResponse(response);
+    if (info.unmapped.length) console.warn('[Vault] Campos do perfil não reconhecidos pelo frontend:', info.unmapped, response);
+    if (!info.hasFinancialData) {
+      throw new ApiError(`A API retornou o perfil, mas sem listas de renda, despesas, reservas e dívidas no formato que o frontend lê. Campos recebidos: ${info.described.join(', ') || 'nenhum'}. O contrato precisa ser alinhado com o backend; veja o console para a resposta completa.`, 200, response);
+    }
     return adaptProfileResponse(response);
   }
 }

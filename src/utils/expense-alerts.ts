@@ -25,6 +25,7 @@ const sum = (values: number[]): number => values.reduce((total, value) => total 
  * Avalia se as despesas do perfil são altas o bastante para prejudicar o usuário.
  * Retorna null quando não há motivo para aviso ou quando faltam dados para avaliar
  * (sem despesas, ou sem reservas e sem renda informadas).
+ * Reservas baixas só geram aviso se a renda também estiver comprometida.
  */
 export function assessExpenses(profile: FinancialProfile): ExpenseAlert | null {
   const expenses = [...profile.fixedExpenses, ...profile.variableExpenses];
@@ -59,7 +60,11 @@ export function assessExpenses(profile: FinancialProfile): ExpenseAlert | null {
     });
   }
 
-  if (coverageMonths < t.coverageCriticalMonths) {
+  // Reserva baixa sozinha NÃO indica despesa alta: com renda folgada o aviso seria falso.
+  // A cobertura só entra quando a renda já está comprometida ou quando não há renda informada.
+  const reserveMatters = commitmentPct === null || commitmentPct >= t.commitmentWarningPct;
+
+  if (reserveMatters && coverageMonths < t.coverageCriticalMonths) {
     levels.push('critical');
     reasons.push({
       code: 'no-reserve-coverage',
@@ -68,7 +73,7 @@ export function assessExpenses(profile: FinancialProfile): ExpenseAlert | null {
         ? `As reservas (${money(reserves)}) cobrem cerca de ${number(coverageMonths, 1)} mês das saídas mensais de ${money(monthlyOutflow)}.`
         : `Não há valor em reservas para cobrir as saídas mensais de ${money(monthlyOutflow)}.`,
     });
-  } else if (coverageMonths < t.coverageWarningMonths) {
+  } else if (reserveMatters && coverageMonths < t.coverageWarningMonths) {
     levels.push('warning');
     reasons.push({
       code: 'low-reserve-coverage',
