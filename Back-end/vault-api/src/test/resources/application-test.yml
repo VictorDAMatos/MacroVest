@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:vault_test_db;MODE=MySQL;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+vault:
+  servicos:
+    dados-url: http://localhost:8081
+    simulador-url: http://localhost:8082

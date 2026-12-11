@@ -1,0 +1,49 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: vault-api
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:vault_db}?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${DB_USER}
+    password: ${DB_PASS}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+# URLs dos serviços internos
+vault:
+  servicos:
+    dados-url: ${VAULT_DADOS_URL:http://localhost:8081}
+    simulador-url: ${VAULT_SIMULADOR_URL:http://localhost:8082}
+  cors:
+    origens: ${VAULT_CORS_ORIGENS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173}
+
+# Precisa ficar na RAIZ do arquivo: é neste caminho que o Spring Boot procura a configuração.
+# Ordem das camadas: Retry( CircuitBreaker( chamada HTTP ) )
+resilience4j:
+  circuitbreaker:
+    instances:
+      vaultDadosCB:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 5
+        minimum-number-of-calls: 3
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 2
+        automatic-transition-from-open-to-half-open-enabled: true
+  retry:
+    instances:
+      vaultDadosRetry:
+        max-attempts: 3
+        wait-duration: 200ms
+        retry-exceptions:
+          - org.springframework.web.client.ResourceAccessException
+          - org.springframework.web.client.HttpServerErrorException
+          - java.io.IOException

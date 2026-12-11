@@ -262,6 +262,11 @@ h1, h2, h3 { font-family: 'Manrope', 'DM Sans', sans-serif; }
 .profile-list-item strong, .profile-list-item small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .profile-list-item strong { font-size: 0.7143rem; margin-bottom: 3px; }
 .profile-list-item small { font-size: 0.6429rem; color: var(--muted); }
+.profile-list-item .profile-id-label { margin-top: 2px; color: var(--teal-dark); font-size: 0.58rem; letter-spacing: .02em; }
+.profile-api-identifier { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 9px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.profile-api-identifier span:first-child { color: var(--muted); font-size: .67rem; font-weight: 700; }
+.profile-api-identifier code { color: var(--teal-dark); font-size: .78rem; font-weight: 800; }
+.profile-api-identifier span:last-child { flex-basis: 100%; color: var(--muted-2); font-size: .62rem; line-height: 1.4; }
 .profile-list-item > .icon { width: 14px; color: var(--teal-dark); }
 .list-empty { color: var(--muted-2); font-size: 0.7143rem; line-height: 1.5; padding: 12px 5px; text-align: center; }
 .profile-aside-note { display: flex; align-items: flex-start; gap: 7px; border-top: 1px solid var(--line); margin-top: 15px; padding-top: 13px; color: var(--muted-2); font-size: 0.6429rem; line-height: 1.5; }
@@ -855,3 +860,6 @@ h1, h2, h3 { font-family: 'Manrope', 'DM Sans', sans-serif; }
   :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(11) { animation-delay: 735ms; }
   :root:not([data-motion='reduced']) .main-content.enter .data-table tbody tr:nth-child(12) { animation-delay: 770ms; }
 }
+
+
+.period-observation { display: block; margin-top: .2rem; color: var(--muted); font-size: .72rem; line-height: 1.35; font-weight: 400; }

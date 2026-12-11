@@ -2,6 +2,7 @@ import type { AccessibilitySettings, FinancialProfile, Preferences, SimulationRe
 
 const KEYS = {
   profiles: 'vault.mock.profiles.v1',
+  apiProfiles: 'vault.api.profiles.v1',
   profilesInitialized: 'vault.mock.profiles.initialized.v1',
   activeProfileId: 'vault.activeProfileId.v1',
   drafts: 'vault.profile.drafts.v1',
@@ -29,6 +30,13 @@ export const writeProfiles = (profiles: FinancialProfile[]): void => {
   localStorage.setItem(scopedKey(KEYS.profiles), JSON.stringify(profiles));
   localStorage.setItem(scopedKey(KEYS.profilesInitialized), 'true');
 };
+
+/** Cache local dos perfis criados/consultados na API; separado dos perfis demonstrativos. */
+export const readApiProfiles = (fallback: FinancialProfile[] = []): FinancialProfile[] =>
+  safeParse(localStorage.getItem(scopedKey(KEYS.apiProfiles)), fallback);
+
+export const writeApiProfiles = (profiles: FinancialProfile[]): void =>
+  localStorage.setItem(scopedKey(KEYS.apiProfiles), JSON.stringify(profiles));
 
 export const hasInitializedProfiles = (): boolean =>
   localStorage.getItem(scopedKey(KEYS.profilesInitialized)) === 'true';

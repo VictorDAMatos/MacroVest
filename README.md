@@ -1,208 +1,114 @@
-# Vault Frontend
+# Vault — Frontend integrado ao backend
 
-Frontend responsivo para o Vault, uma aplicação de simulação de sobrevivência financeira. A interface inicia em modo demonstrativo, usa dados fictícios identificados visualmente e possui uma camada de serviços preparada para integrar com o `vault-api`.
+O Vault é um simulador de sobrevivência financeira. Esta versão integra a interface TypeScript ao backend Java/Spring Boot e mantém os cenários de simulação disponíveis tanto no modo demonstrativo quanto no modo API.
 
-> O Vault é uma ferramenta de simulação. Seus resultados são projeções condicionadas aos dados e às premissas utilizadas, não garantias de sobrevivência financeira nem aconselhamento financeiro.
+## Estrutura
 
-## Requisitos
+- `src/`: frontend, páginas, estado, adaptadores e dados demonstrativos.
+- `Back-end/vault-api`: gateway REST público e persistência MySQL.
+- `Back-end/vault-dados`: fixtures de inflação e eventos inesperados.
+- `Back-end/vault-simulador`: motor matemático e políticas de consumo.
+- `docs/backend-contract.md`: contrato entre frontend e API.
 
-- Node.js 20 ou superior.
-- npm.
+## Executar o backend
 
-O projeto não usa dependências em tempo de execução. O único pacote de desenvolvimento é o TypeScript.
+O arquivo Docker Compose está dentro de `Back-end/`. No PowerShell:
 
-## Instalação e execução
+```powershell
+Set-Location .\Back-end
+docker compose up --build -d
+docker compose ps
+```
 
-No terminal, dentro da pasta do projeto:
+Aguarde os quatro serviços (`vault-mysql`, `vault-dados`, `vault-simulador` e `vault-api`) ficarem saudáveis. O gateway fica em `http://localhost:8080`.
 
-```bash
-npm install
+Para verificar o gateway:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/health
+```
+
+O arquivo `Back-end/.env` guarda a senha local do MySQL. Ele não deve ser enviado ao Git. Use `Back-end/.env.example` como modelo. Para parar os serviços, execute `docker compose down` dentro de `Back-end/`. Não acrescente `-v` se quiser preservar o banco.
+
+## Executar o frontend
+
+Abra outro PowerShell na raiz do projeto, onde está `package.json`:
+
+```powershell
+npm ci
 npm run dev
 ```
 
-A aplicação estará disponível em `http://localhost:5173`.
+A interface ficará em `http://localhost:5173`.
 
-Para gerar a versão de produção:
-
-```bash
-npm run build
-```
-
-Os arquivos serão gerados na pasta `dist/`. Para testar a versão compilada localmente:
-
-```bash
-npm run preview
-```
-
-O preview será servido em `http://localhost:4173`.
-
-## Aviso de despesas elevadas
-
-Quando um perfil completo tem despesas altas, o Vault abre um pop-up acessível (`role="alertdialog"`, foco preso, fechamento por Escape) ao salvar o perfil, ao selecioná-lo ou ao entrar no app. A lógica fica em `src/utils/expense-alerts.ts`, com os limites em `EXPENSE_ALERT_THRESHOLDS`:
-
-| Situação | Atenção | Crítico |
-|---|---|---|
-| Despesas + parcelas de dívidas sobre a renda | ≥ 80% | ≥ 100% |
-| Reservas em meses de despesas | < 3 meses | < 1 mês |
-
-Reservas baixas **sozinhas não disparam** o aviso (renda folgada não é despesa alta): a cobertura só conta quando a renda já está comprometida em 80% ou mais, ou quando não há renda informada.
-Os indicadores são descritivos, calculados só com os dados cadastrados, e não fazem parte do motor de simulação. Fechar o pop-up registra o aviso como visto (`localStorage`, por conta e por perfil); ele só reaparece se renda, saídas ou reservas mudarem. A visão geral mantém um aviso permanente com o botão "Ver detalhes".
-
-## Simulação no modo Mock
-
-A simulação demonstrativa projeta o fluxo de caixa mês a mês (até 60 meses) com os dados do perfil selecionado: renda (fixa e não fixa), despesas por categoria e essencialidade, reservas e dívidas (saldo e parcela). Cada cenário altera só o que lhe diz respeito:
-
-| Cenário | Efeito |
-|---|---|
-| Desemprego | Renda fixa (salário) desconsiderada; rendas não fixas continuam |
-| Base | Renda mantida, sem eventos extraordinários |
-| Reserva reduzida | Reservas iniciais a 25%; renda mantida |
-| Alto comprometimento | Despesas e parcelas +35%; renda mantida |
-| Evento inesperado | Gasto único de 90% das saídas mensais no mês 4 |
-| Inflação indisponível | Inflação padrão aplicada e resultado marcado como degradado |
-| Desvalorização da moeda | Pressão crescente sobre categorias sensíveis ao câmbio (Transporte, Alimentação, Saúde…); renda nominal igual |
-| Desastre natural | Reparos (2× as saídas, mês 3) e moradia temporária (meses 4 a 6) |
-
-As políticas (essenciais integrais; 50% ou 0% das não essenciais) e todos os números ficam em `src/data/mock-data.ts` e são ilustrativos: não reproduzem o motor do backend. Dívidas com saldo informado são quitadas e deixam de pesar; não são modelados juros, impostos, rescisão, seguro-desemprego nem reajuste de renda. Quando a renda cobre os custos, o resultado mostra “60+ meses” (sem esgotamento). O resultado guarda um `profileSnapshot` com os valores cadastrados e os efetivamente usados no cenário, exibidos na tela de resultado; a tela de simulação mostra uma prévia antes de executar. Cada linha de renda tem a opção “Renda fixa” (padrão: marcada; perfis antigos contam como fixa). No modo API, quem calcula é o backend; o frontend só envia o ID do perfil selecionado em `POST /perfis/{id}/simulacoes`.
-
-## Animações
-
-As telas entram com um movimento suave (só quando a tela muda, não a cada interação), os valores principais contam até o número final, o gráfico se desenha, o processamento mostra etapas reais (envio, recebida, processando; sem percentual inventado) e o pop-up de despesas entra com transição. As regras ficam no fim de `src/styles.css` (bloco "Movimento") e a contagem em `animateCounters()` de `src/main.ts`. Tudo é desligado pela opção "Reduzir animações" das configurações e por `prefers-reduced-motion` do sistema.
-
-## Configuração de integração
-
-Copie `.env.example` para `.env` e ajuste os valores. No PowerShell do Windows, use `Copy-Item .env.example .env`:
+A configuração padrão desta integração é:
 
 ```env
 VITE_API_BASE_URL=http://localhost:8080
-VITE_USE_MOCKS=true
-# VITE_IDEMPOTENCY_HEADER=
-```
-
-`http://localhost:8080` é o endereço-base da API, não uma rota completa. O frontend acrescenta os caminhos, por exemplo `/perfis` e `/simulacoes/{id}`. O servidor do frontend continua em `http://localhost:5173`; são dois servidores diferentes. Se o backend estiver em outro computador, substitua `localhost` pelo IP desse computador na rede local e permita a origem do frontend na configuração de CORS.
-
-A porta `8080` confirma apenas onde a API está escutando. Ela não define, por si só, os contratos JSON nem cria rotas de login/cadastro. Como a autenticação ainda não foi especificada, mantenha `VITE_USE_MOCKS=true` para entrar no Vault. Alterar para `false` ativa o modo API, mas os formulários de login/cadastro permanecem bloqueados até o backend fornecer endpoints de autenticação.
-
-### Modo Mock
-
-Mantenha `VITE_USE_MOCKS=true`. O frontend utiliza perfis, cenários e resultados de demonstração. Perfis mock, rascunhos e preferências são persistidos no `localStorage` do navegador.
-
-Os resultados mock são fixtures demonstrativas. Eles não reproduzem nem substituem o motor de cálculo do backend.
-
-### Modo API
-
-Altere para:
-
-```env
 VITE_USE_MOCKS=false
-VITE_API_BASE_URL=http://localhost:8080
 ```
 
-Reinicie o servidor (`npm run dev`). O frontend passa a chamar os endpoints públicos documentados:
+Esses valores ficam em `.env.example`. Crie o `.env` local a partir dele. O `.env` não deve ser enviado ao GitHub. Para usar os dados demonstrativos em vez da API, altere `VITE_USE_MOCKS=true` e reinicie `npm run dev`.
 
-| Operação | Método e rota |
-|---|---|
-| Criar perfil | `POST /perfis` |
-| Consultar perfil | `GET /perfis/{id}` |
-| Iniciar simulação | `POST /perfis/{id}/simulacoes` |
-| Consultar simulação | `GET /simulacoes/{id}` |
+Frontend e backend são processos separados: o primeiro usa a porta `5173`; o gateway usa `8080`.
 
-A API deverá permitir CORS para a origem do frontend. Nenhuma senha, chave ou segredo deve ser armazenado no código do cliente.
+## Funcionalidades conectadas à API
 
-**Importante sobre os contratos:** o material do projeto informa as rotas, mas não define integralmente os DTOs de requisição/resposta. Os mapeamentos em `src/services/api.ts` são adaptadores provisórios e precisam ser alinhados aos DTOs reais antes da integração definitiva. Consulte `docs/backend-contract.md`.
+- Cadastro e consulta de perfis por `POST /perfis` e `GET /perfis/{id}`.
+- Execução de simulações com `POST /perfis/{id}/simulacoes`, chave `Idempotency-Key` e retorno do relatório final.
+- Três políticas de consumo: `PADRAO`, `ECONOMICA` e `EMERGENCIA`.
+- Oito cenários: desemprego, cenário base, reserva reduzida, alto comprometimento, evento inesperado, inflação indisponível, desvalorização da moeda e desastre natural.
+- Resultado mensal com saldo inicial/final, despesas, inflação, eventos, renda considerada e parcelas de dívidas.
+- Persistência do relatório de simulação e dos eventos considerados.
 
-## Estrutura do projeto
+Antes de executar uma simulação, o frontend consulta o perfil salvo na API e compara renda fixa/variável, despesas, reservas e dívidas com os valores exibidos. Se houver divergência, a execução é bloqueada para evitar que o motor calcule um cadastro antigo ou diferente daquele que aparece na tela. Nesse caso, envie o perfil novamente para criar um novo registro e selecione o novo ID.
 
-```text
-vault-frontend/
-├── docs/
-│   ├── backend-contract.md
-│   └── nielsen-checklist.md
-├── scripts/
-│   ├── build-assets.mjs
-│   ├── dev-server.mjs
-│   └── env.mjs
-├── src/
-│   ├── data/
-│   │   └── mock-data.ts
-│   ├── services/
-│   │   ├── api.ts
-│   │   └── errors.ts
-│   ├── utils/
-│   │   ├── format.ts
-│   │   └── storage.ts
-│   ├── main.ts
-│   ├── styles.css
-│   └── types.ts
-├── .env.example
-├── index.html
-├── package.json
-└── tsconfig.json
-```
+O frontend envia ao backend o detalhamento necessário para aplicar as políticas às despesas essenciais/não essenciais, além dos dados de sensibilidade cambial, moradia, rendas fixa/variável e saldo devedor das dívidas. Esse detalhamento é armazenado pelo backend junto ao perfil.
 
-### Principais responsabilidades
+### Significado dos cenários
 
-- `src/main.ts`: navegação, composição das páginas, eventos e estado da interface.
-- `src/types.ts`: modelos e tipos centrais do frontend.
-- `src/services/api.ts`: configuração de integração, cliente HTTP, adaptadores e serviços de perfil/simulação. A URL-base padrão é `http://localhost:8080`.
-- `src/services/auth.ts`: cadastro/login demonstrativos, hash de senha e gerenciamento de sessão local.
-- `src/services/errors.ts`: erro padronizado de comunicação com API.
-- `src/data/mock-data.ts`: perfil e resultados fictícios para demonstração.
-- `src/utils/storage.ts`: persistência local de perfis mock, rascunhos e preferências.
-- `src/utils/format.ts`: formatação `pt-BR`, moeda e datas.
-- `src/styles.css`: tokens de design, temas, acessibilidade e responsividade.
-- `scripts/`: carregamento de `.env`, compilação de assets e servidor estático sem dependência de framework.
+- **Desemprego:** desconsidera a renda fixa e mantém as rendas não fixas.
+- **Cenário base:** mantém as rendas cadastradas e as despesas regulares.
+- **Reserva reduzida:** considera 25% das reservas cadastradas.
+- **Alto comprometimento:** aumenta despesas e parcelas de dívidas em 35%.
+- **Evento inesperado:** solicita eventos ao `vault-dados` e aplica os impactos nos meses indicados.
+- **Inflação indisponível:** usa uma premissa padrão de 0,40% ao mês e sinaliza a contingência.
+- **Desvalorização da moeda:** aplica pressão crescente aos custos sensíveis ao câmbio, considerando a categoria cadastrada.
+- **Desastre natural:** aplica reparos emergenciais no terceiro mês e custos temporários de moradia/deslocamento entre os meses 4 e 6.
 
-## Funcionalidades implementadas
+As regras são hipóteses de simulação, não previsões econômicas. A inflação regular usada no modo API vem da fonte de dados do backend.
 
-- Tela de login obrigatória antes do acesso ao painel, com subtelas de criação de conta e recuperação de senha.
-- Cadastro/login demonstrativos no navegador, com validação de campos, hash de senha PBKDF2, opção de manter a sessão e logout.
-- Ao criar uma conta, o Vault cria automaticamente um perfil financeiro principal com o nome informado no cadastro e o associa ao identificador dessa conta. Ao entrar novamente, o perfil é recuperado.
-- O perfil principal começa sem valores financeiros fictícios; renda, despesas, reservas e dívidas devem ser preenchidas pelo usuário antes de executar uma simulação.
-- Dados de perfis, rascunhos e simulações isolados por conta demonstrativa neste navegador, sem importar dados anônimos de outra sessão para uma conta recém-criada.
-- Dashboard com indicadores de renda, despesas, reservas e dívidas.
-- Perfil financeiro com fontes de renda, despesas fixas/variáveis, reservas e dívidas dinâmicas.
-- Cadastro de perfis e consulta por ID no modo API.
-- Seletor explícito do perfil usado em cada simulação; o ID escolhido é preservado e enviado ao serviço de simulação, sem depender da posição na lista.
-- Reordenação de perfis com persistência local no modo Mock e exclusão de perfis com confirmação, incluindo limpeza do resultado associado e escolha automática de outro perfil ativo.
-- Rascunhos locais separados dos perfis cadastrados no servidor.
-- Três políticas de consumo selecionáveis.
-- Cenários mock para reserva reduzida, alto comprometimento, evento inesperado, indisponibilidade da inflação, desvalorização da moeda e desastre natural.
-- No cenário de desvalorização da moeda, os custos sensíveis ao câmbio sofrem pressão mensal crescente; no cenário de desastre natural, são demonstrados gastos extraordinários com reparos e moradia/deslocamento temporários.
-- Simulação mock assíncrona e fluxo API com polling progressivo e limite de consultas.
-- Resultado com tempo de sobrevivência, gráfico SVG, detalhamento mensal, eventos e metadados de processamento.
-- Tema claro, escuro e automático.
-- Tamanho de fonte, alto contraste e redução de animações.
-- Navegação por teclado, foco visível, landmarks semânticos, avisos com região `aria-live` e tabela alternativa para o gráfico.
-- Layout adaptado para desktop, tablet e smartphone.
-- Ajuda contextual e aviso de responsabilidade.
+### Políticas de consumo
 
-## Autenticação demonstrativa
+Quando o perfil contém o detalhamento, as políticas seguem a classificação das despesas:
 
-A aplicação abre na tela de login. Em modo Mock, é possível criar uma conta local e entrar com e-mail e senha. O cadastro utiliza PBKDF2 com salt aleatório para não armazenar a senha em texto puro; a sessão pode ser mantida no navegador ou apenas na aba/sessão atual. O logout retorna à tela de login. Os perfis, rascunhos e simulações são separados por identificador de conta demonstrativa no armazenamento local.
+- **Padrão:** mantém todas as despesas.
+- **Econômica:** mantém 100% das essenciais e 50% das não essenciais.
+- **Emergência:** mantém somente as essenciais.
 
-Esta autenticação existe somente para demonstração do frontend. Ela não substitui autenticação de servidor, não protege dados contra alguém com acesso ao perfil local do navegador e não deve ser usada para contas ou informações financeiras reais. Não foram criados endpoints de autenticação fictícios.
+Perfis antigos sem detalhamento continuam legíveis. Para eles, o backend usa a regra de compatibilidade anterior e apresenta um aviso no resultado quando a política depende da classificação ausente. Cadastre novamente o perfil para utilizar o detalhamento completo.
 
-A tela **Esqueci minha senha** demonstra a etapa inicial do fluxo, mas não envia e-mail, não verifica identidade e não altera credenciais. O fluxo real depende de endpoints, emissão/validação de token e serviço de envio de mensagens definidos pelo backend.
+## Limitações do backend
 
-## Limitações conhecidas e decisões explícitas
+- A API não oferece endpoint para listar todos os perfis nem para atualizar um perfil já cadastrado. Os perfis criados/consultados ficam em uma lista local por navegador; a ordem dessa lista é persistida localmente. A exclusão usa `DELETE /perfis/{id}` e remove as simulações associadas.
+- Login, criação de conta e recuperação de senha permanecem demonstrativos no navegador. Não há autenticação no backend.
+- Perfis criados antes desta versão podem não conter classificação de despesas, sensibilidade cambial, moradia ou saldo devedor individual. O sistema sinaliza quando recorre a regras de compatibilidade.
 
-1. O contrato apresentado não define endpoints de listagem, atualização ou exclusão de perfis. O frontend não chama `GET /perfis`, `PUT`, `PATCH` ou `DELETE`. Por isso, reordenação persistente e exclusão funcionam somente no modo Mock; no modo API, a ordem é apenas de apresentação durante a sessão e a ação de excluir fica desabilitada.
-2. Edição de um perfil já carregado é mantida como rascunho local. O envio ao servidor cria um perfil novo, por meio de `POST /perfis`.
-3. Os campos de request/response são provisórios até a definição dos DTOs oficiais. As telas não devem ser alteradas para acompanhar mudanças de DTO; ajuste os adaptadores.
-4. O endpoint público de health check agregado não foi informado. Nenhum acesso direto a `vault-dados` ou `vault-simulador` é feito pelo frontend.
-5. O polling termina após um número limitado de consultas. O estado `timeout` do frontend significa que o acompanhamento do navegador atingiu o limite; não prova que o backend interrompeu o processamento.
-6. Não há retry automático de `POST`. O frontend desabilita a ação enquanto o envio está em andamento.
-7. O cabeçalho de idempotência só é enviado quando `VITE_IDEMPOTENCY_HEADER` é configurado com o nome acordado com o backend.
-8. Os dados e resultados mock são fictícios e devem permanecer identificados como demonstração.
-9. Os cenários de desvalorização da moeda e desastre natural são demonstrativos e locais. Não são enviados à API até que o backend defina parâmetros e regras para esses casos.
-10. O contrato não especifica autenticação, criação de conta ou recuperação de senha. Login e cadastro estão limitados ao modo Mock local; o modo API mantém o acesso bloqueado até o backend publicar um contrato de autenticação.
-11. O perfil principal local é criado a partir do nome da conta demonstrativa. Ele não representa um perfil já salvo no backend e não deve ser confundido com o cadastro remoto `POST /perfis`.
+## Testes
 
-## Teste rápido de compilação
+Frontend:
 
-```bash
+```powershell
+npm ci
 npm run build
 ```
 
-A compilação TypeScript deve terminar sem erros e preparar `dist/` com HTML, CSS, JavaScript e configuração de runtime.
+Backend, com Java 21 e Maven 3.9+, dentro de `Back-end/`:
+
+```powershell
+mvn clean test
+```
+
+O script `Back-end/scripts/e2e.sh` cobre fluxos ponta a ponta e pode ser executado no Git Bash com Docker ativo.
+
+> O Vault é uma ferramenta de simulação. Seus resultados dependem dos dados e das premissas escolhidas; não são garantias de sobrevivência financeira nem aconselhamento financeiro.

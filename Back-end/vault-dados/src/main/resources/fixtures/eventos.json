@@ -1,0 +1,32 @@
+[
+  {
+    "descricao": "Manutenção corretiva do veículo",
+    "valorMinimo": 600.00,
+    "valorMaximo": 2200.00,
+    "probabilidade": 0.75
+  },
+  {
+    "descricao": "Despesa médica ou odontológica emergencial",
+    "valorMinimo": 350.00,
+    "valorMaximo": 1800.00,
+    "probabilidade": 0.70
+  },
+  {
+    "descricao": "Reparo urgente em eletrodoméstico ou imóvel",
+    "valorMinimo": 400.00,
+    "valorMaximo": 1500.00,
+    "probabilidade": 0.65
+  },
+  {
+    "descricao": "Imposto ou taxa anual extraordinária",
+    "valorMinimo": 500.00,
+    "valorMaximo": 1600.00,
+    "probabilidade": 0.60
+  },
+  {
+    "descricao": "Viagem ou compromisso familiar imprevisto",
+    "valorMinimo": 700.00,
+    "valorMaximo": 2500.00,
+    "probabilidade": 0.55
+  }
+]

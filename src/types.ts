@@ -32,6 +32,26 @@ export interface DebtItem {
   monthlyPayment: number;
 }
 
+export interface ApiScenarioData {
+  fixedCurrencySensitive: number;
+  variableCurrencySensitive: number;
+  fixedHousing: number;
+  variableHousing: number;
+  detailKnown: boolean;
+  fixedEssentialExpenses: number;
+  fixedNonEssentialExpenses: number;
+  variableEssentialExpenses: number;
+  variableNonEssentialExpenses: number;
+  fixedCurrencySensitiveEssential: number;
+  fixedCurrencySensitiveNonEssential: number;
+  variableCurrencySensitiveEssential: number;
+  variableCurrencySensitiveNonEssential: number;
+  fixedHousingEssential: number;
+  fixedHousingNonEssential: number;
+  variableHousingEssential: number;
+  variableHousingNonEssential: number;
+}
+
 export interface FinancialProfile {
   id: string;
   name: string;
@@ -42,6 +62,8 @@ export interface FinancialProfile {
   variableExpenses: ExpenseItem[];
   reserves: ReserveItem[];
   debts: DebtItem[];
+  /** Totais auxiliares persistidos pela API para cenários que dependem de categoria. */
+  apiScenarioData?: ApiScenarioData;
 }
 
 export interface UnexpectedEvent {
@@ -63,6 +85,8 @@ export interface MonthlyResult {
   income?: number;
   /** Parcelas de dívidas pagas no mês. */
   debtPayments?: number;
+  /** Observação textual enviada pelo backend para o período. */
+  observation?: string;
 }
 
 export interface ProcessingMetadata {
